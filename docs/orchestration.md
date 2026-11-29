@@ -1,108 +1,28 @@
 # Airflow Orchestration and Observability
 
-## Apache Airflow Orchestration
+The ecommerce_intelligence_pipeline DAG runs daily at 06:00 America/Sao_Paulo, with catchup disabled, max_active_runs=1 and two retries with a two-minute delay.
 
-Apache Airflow orchestrates the complete workflow using the **LocalExecutor** in Docker Compose. The DAG is `ecommerce_intelligence_pipeline` and is organized into three TaskGroups:
-
-```text
-INGESTION
-    generate_data (incremental)
-          ↓
-    prepare_staging
-          ↓
-    load_raw (task ID retained; executes load_upsert.py)
-          ↓
-TRANSFORMATION
-    dbt_snapshot
-          ↓
-    dbt_build (models + configured tests)
-          ↓
-AI
-    generate_business_brief
+```mermaid
+flowchart TD
+    A[generate_data] --> B[postgresql.prepare_staging]
+    A --> F[databricks.upload_parquet]
+    B --> C[postgresql.load_raw]
+    C --> D[postgresql.dbt_build]
+    D --> E[postgresql.generate_business_brief]
+    F --> G[databricks.merge_raw]
+    G --> H[databricks.dbt_build]
 ```
 
-The TaskGroup dependency is `ingestion >> transformation >> ai`. The AI stage runs only after successful dbt transformation and configured data-quality tests.
+One generation task produces shared Parquet files. The two TaskGroups can execute in parallel. Each dbt build includes snapshots, models and configured tests, with separate target and log paths. Both receive reference dates derived from the same data interval end. AI runs after PostgreSQL dbt succeeds; it does not depend on the Databricks branch.
 
-The DAG uses retry policies and task-level logs for observability. Its recurring schedule is configured as `0 6 * * *` (daily at 06:00 **in the DAG's configured timezone**; check timezone settings before enabling automatic runs). Manual DAG runs are also supported and were used to validate the complete incremental workflow.
+The Docker image uses Airflow 3.1.3 with Python 3.12 and an isolated pipeline virtual environment at /opt/airflow/pipeline-venv. Bootstrap both warehouses before enabling the DAG. See [portability](portability.md).
 
-The existing Airflow task ID `ingestion.load_raw` was preserved for compatibility, although its command now invokes `ecommerce_intelligence.load.load_upsert` rather than the initial full-load module.
+## Execution and replay
 
-![Airflow DAG](images/complete_dag.png)
-
-> The screenshot documents an end-to-end execution. Task labels and scheduling settings may differ from the latest incremental configuration if the image has not yet been refreshed.
-
----
-
-## End-to-End Execution
-
-A successful recurring execution performs the complete flow:
-
-```text
-Generate new synthetic records and update pending events
-                          ↓
-               Persist Parquet datasets
-                          ↓
-                  Prepare CSV staging
-                          ↓
-             Load PostgreSQL RAW via UPSERT
-                          ↓
-                 Execute dbt snapshots
-                          ↓
-             Build dbt models and run tests
-                          ↓
-                 Build business context
-                          ↓
-               Apply deterministic rules
-                          ↓
-                   Call local Qwen3 8B
-                          ↓
-              Validate structured output
-                          ↓
-               Persist AI Business Brief
-```
-
-The complete incremental workflow has been tested successfully through Apache Airflow. Initial full loading remains available as a separate bootstrap operation.
-
----
+An observed eight-task manual run completed in 4m 33s and reached 1,035,000 orders per warehouse. To replay an unchanged dataset, clear the relevant ingestion task and its downstream tasks in the same run, without clearing generate_data. Ensure no concurrent or later run has replaced the shared files. This is not a historical backfill mechanism.
 
 ## Observability
 
-V1 intentionally uses lightweight observability rather than introducing additional infrastructure such as Prometheus, Grafana or OpenTelemetry.
+Airflow captures task status, retries, duration and Python stdout logs. dbt captures model, snapshot and test results. Delta history exposes MERGE operation metrics; PostgreSQL load logs expose UPSERT results. PostgreSQL also persists AI execution metadata and validated output. No additional observability infrastructure is required for this milestone.
 
-Three existing components provide the required operational visibility.
-
-## Airflow
-
-Provides:
-
-- DAG status;
-- task status;
-- execution duration;
-- retries;
-- execution history;
-- task logs.
-
-## dbt
-
-Provides:
-
-- model execution status;
-- test results;
-- transformation failures;
-- data-quality validation.
-
-## PostgreSQL
-
-Stores AI execution metadata:
-
-- reference date;
-- provider;
-- model;
-- generation timestamp;
-- inference duration;
-- analytical context;
-- generated response.
-
-Python applications use structured logging to `stdout`, allowing Airflow to capture execution logs directly.
-
----
+The previous [DAG screenshot](images/complete_dag.png) is historical and does not depict the current TaskGroups.
