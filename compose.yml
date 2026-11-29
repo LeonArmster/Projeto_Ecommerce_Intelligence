@@ -1,16 +1,16 @@
-x-airflow-common: 
+x-airflow-common:
   &airflow-common
   build:
     context: .
     dockerfile: docker/airflow/Dockerfile
-  
+
   extra_hosts:
     - "host.docker.internal:host-gateway"
 
   environment:
-    
+
     PYTHONPATH: /opt/airflow/src
-  
+
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-db:5432/airflow
     AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
     AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
@@ -26,6 +26,11 @@ x-airflow-common:
     LLM_PROVIDER: ollama
     OLLAMA_MODEL: qwen3:8b
     OLLAMA_BASE_URL: http://host.docker.internal:11434
+
+    DATABRICKS_HOST: ${DATABRICKS_HOST}
+    DATABRICKS_HTTP_PATH: ${DATABRICKS_HTTP_PATH}
+    DATABRICKS_WAREHOUSE_ID: ${DATABRICKS_WAREHOUSE_ID}
+    DATABRICKS_TOKEN: ${DATABRICKS_TOKEN}
 
   volumes:
     - ./airflow/dags:/opt/airflow/dags
@@ -164,5 +169,3 @@ volumes:
   postgres_data:
   pgadmin_data:
   airflow_postgres_data:
-
-

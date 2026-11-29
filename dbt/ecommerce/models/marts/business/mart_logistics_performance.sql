@@ -45,16 +45,17 @@ shipment_base as (
         s.delivered_at,
         s.is_delayed,
 
-        extract(epoch from s.delivery_duration)
-            / 86400.0 as delivery_days,
+        {{ elapsed_days('s.shipped_at', 's.delivered_at') }}
+            as delivery_days,
 
         case
             when s.delivered_at > s.estimated_delivery_at
-            then extract(
-                epoch from (
-                    s.delivered_at - s.estimated_delivery_at
-                )
-            ) / 86400.0
+
+            then {{ elapsed_days(
+                's.estimated_delivery_at',
+                's.delivered_at'
+            ) }}
+
             else 0
         end as delay_days,
 
@@ -106,15 +107,19 @@ monthly_metrics as (
         ) as overdue_pending_shipments,
 
         round(
-            avg(delivery_days) filter (
-                where delivered_at is not null
-            )::numeric, 2
+            cast(
+                avg(delivery_days) filter (
+                    where delivered_at is not null
+                ) as decimal(28, 10)
+            ), 2
         ) as average_delivery_days,
 
         round(
-            avg(delay_days) filter (
-                where is_delayed = true
-            )::numeric, 2
+            cast(
+                avg(delay_days) filter (
+                    where is_delayed = true
+                ) as decimal(28, 10)
+            ), 2
         ) as average_delay_days
 
     from shipment_base

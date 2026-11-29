@@ -12,8 +12,12 @@ renamed as (
         order_id,
         product_id,
         quantity,
-        unit_price,
-        discount_pct
+
+        cast(unit_price as decimal(18, 2))
+            as unit_price,
+
+        cast(discount_pct as decimal(9, 4))
+            as discount_pct
 
     from source
 

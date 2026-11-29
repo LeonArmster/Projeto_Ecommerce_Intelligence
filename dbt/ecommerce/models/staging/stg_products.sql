@@ -11,8 +11,12 @@ renamed as (
         product_id,
         category,
         brand,
-        base_price,
-        weight_kg
+
+        cast(base_price as decimal(18, 2))
+            as base_price,
+
+        cast(weight_kg as decimal(18, 4))
+            as weight_kg
 
     from source
 

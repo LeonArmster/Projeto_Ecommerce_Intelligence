@@ -19,9 +19,22 @@ hashed_orders as (
     select
         orders.*,
 
-        md5(
-            to_jsonb(orders)::text
-        ) as record_hash
+        {% if target.type == 'databricks' %}
+
+            md5(
+                to_json(
+                    struct(orders.*),
+                    map('ignoreNullFields', 'false')
+                )
+            ) as record_hash
+
+        {% elif target.type == 'postgres' %}
+
+            md5(
+                to_jsonb(orders)::text
+            ) as record_hash
+
+        {% endif %}
 
     from orders
 

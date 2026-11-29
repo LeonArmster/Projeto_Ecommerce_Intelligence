@@ -42,3 +42,9 @@ dbt/**/dbt_packages/
 # OS
 .DS_Store
 Thumbs.db
+
+
+# Local datasets and generated files
+/data/**
+!/data/**/
+!/data/**/.gitkeep
