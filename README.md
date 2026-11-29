@@ -6,16 +6,30 @@
 
 **Data generation → ingestion → transformation → data quality → analytics → AI interpretation → orchestration.**
 
-The platform generates and incrementally maintains a multi-million-row synthetic e-commerce dataset, processes it through PostgreSQL and dbt, orchestrates the pipeline with Apache Airflow, and generates structured business insights with a local LLM.
+The platform generates and incrementally maintains a multi-million-row synthetic e-commerce dataset, processes it through PostgreSQL and Databricks using a shared dbt project, orchestrates the pipeline with Apache Airflow, and generates structured business insights with a local LLM.
 
 ## Architecture
 
-![Platform architecture](docs/images/architecture-v1.png)
+```mermaid
+flowchart TD
+    A[Apache Airflow] --> B[Incremental Python generator]
+    B --> C[Shared Parquet dataset]
+    C --> D[CSV staging]
+    C --> E[Unity Catalog volume]
+    D --> F[PostgreSQL RAW UPSERT]
+    E --> G[Databricks Delta RAW MERGE]
+    F --> H[dbt build - PostgreSQL]
+    G --> I[dbt build - Databricks]
+    H --> J[Streamlit dashboard]
+    H --> K[Business rules and Ollama]
+    K --> L[Validated AI brief in PostgreSQL]
+```
 
 - **Initial load:** Python generation → Parquet → CSV staging → PostgreSQL RAW (TRUNCATE + COPY).
-- **Recurring pipeline:** incremental generation → CSV staging → PostgreSQL RAW (COPY + UPSERT) → dbt snapshots/build/tests → deterministic business rules → Ollama → validated JSON → PostgreSQL AI Business Briefs.
+- **Recurring pipeline:** one shared generation task followed by parallel PostgreSQL and Databricks TaskGroups. Both run dbt models, snapshots and tests; AI and dashboard consumption remain on PostgreSQL.
+- **Databricks bootstrap:** upload the shared Parquet dataset to a Unity Catalog volume and initialize Delta RAW tables before incremental MERGE.
 
-[Architecture source](docs/architecture/architecture-v1.md) · [Ingestion details](docs/ingestion.md) · [Airflow orchestration](docs/orchestration.md)
+[Historical V1 architecture source](docs/architecture/architecture-v1.md) · [Ingestion details](docs/ingestion.md) · [Airflow orchestration](docs/orchestration.md)
 
 ## Technology Stack
 
@@ -23,7 +37,7 @@ The platform generates and incrementally maintains a multi-million-row synthetic
 |---|---|
 | Language and packaging | Python 3.12, uv |
 | Data generation and storage | Faker, NumPy, Pandas, Parquet, CSV |
-| Database | PostgreSQL 17, pgAdmin |
+| Database | PostgreSQL 17, pgAdmin, Databricks, Delta Lake, Unity Catalog |
 | Analytics Engineering | dbt, SQL, snapshots, data-quality tests |
 | Orchestration | Apache Airflow |
 | Infrastructure | Docker, Docker Compose |
@@ -44,7 +58,7 @@ ollama pull qwen3:8b
 docker compose up -d
 ```
 
-Configure `.env` for your environment before running. The host Ollama endpoint is `http://localhost:11434`; Docker containers use `http://host.docker.internal:11434`.
+Configure `.env` for your environment before running, including Databricks host, HTTP path, warehouse ID and PAT. The current DAG requires both warehouses. Initialize the `ecommerce` catalog, RAW schema and `landing` volume and bootstrap RAW tables before triggering it. See [portability](docs/portability.md). The host Ollama endpoint is `http://localhost:11434`; Docker containers use `http://host.docker.internal:11434`.
 
 **A fresh database requires the documented initial bootstrap/full-load workflow before incremental runs.** See [local setup](docs/setup.md) and [ingestion](docs/ingestion.md).
 
@@ -70,6 +84,14 @@ Trigger `ecommerce_intelligence_pipeline` through the Airflow UI at `http://loca
 
 V2 adds dimensional models, customer behavior, product and logistics marts, repeat purchase metrics, monthly cohort retention and a lightweight consumption layer. A targeted dbt build passed all 153 selected nodes with both default and historical customer reference dates. Results use synthetic data and are not market benchmarks.
 
+## V3 — Multi-Warehouse (Databricks milestone)
+
+- 1,035,000 orders in each warehouse after a shared incremental run.
+- 24 dbt models, 2 snapshots and 205 data tests per target; observed builds passed 231 nodes on each target before the final contract-preservation correction.
+- 27 aggregate metrics reconciled to two decimal places on the preceding 1,033,000-order dataset.
+- Observed eight-task Airflow run: 4m 33s. This is an execution observation, not a benchmark.
+- BigQuery integration remains planned; V3.0.0 is not yet released.
+
 ## Business Dashboard
 
 A lightweight Streamlit dashboard consumes the dbt analytical marts. See [dashboard setup](dashboard/README.md).
@@ -81,6 +103,7 @@ A lightweight Streamlit dashboard consumes the dbt analytical marts. See [dashbo
 - [dbt staging, intermediate, marts, snapshots and tests](docs/dbt.md)
 - [AI Business Brief, guardrails and persistence](docs/ai-layer.md)
 - [Airflow DAG, end-to-end execution and observability](docs/orchestration.md)
+- [Cross-warehouse portability](docs/portability.md)
 - [Design decisions and known limitations](docs/limitations.md)
 - [Status and long-term roadmap](docs/roadmap.md)
 - [Engineering principles and vision](docs/principles.md)
@@ -88,6 +111,7 @@ A lightweight Streamlit dashboard consumes the dbt analytical marts. See [dashbo
 ## Releases and Roadmap
 
 - [v1.0.0 — Initial End-to-End Data Platform](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/releases/tag/v1.0.0)
+- [v2.0.0 — Analytics Engineering & Business Intelligence](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/releases/tag/v2.0.0)
 - [Issues and planned improvements](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/issues)
 - [Project roadmap](docs/roadmap.md)
 
