@@ -125,6 +125,14 @@ final as (
 
         coalesce(m.lifetime_revenue, 0) as lifetime_revenue,
 
+        case
+            when m.completed_orders > 0
+            then round(
+                m.lifetime_revenue / m.completed_orders, 2
+            )
+            else 0
+        end as average_order_value,
+
         m.first_purchase_at,
         sp.second_purchase_at,
         m.last_purchase_at,
