@@ -11,7 +11,10 @@ renamed as (
         payment_id,
         order_id,
         payment_method,
-        payment_amount,
+
+        cast(payment_amount as decimal(18, 2))
+            as payment_amount,
+
         installments,
         payment_status,
         paid_at

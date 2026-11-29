@@ -1,52 +1,44 @@
-
-{{ config(
-    materialized='table'
-) }}
+{{ config(materialized='table') }}
 
 with date_spine as (
 
-    select
-        generate_series(
-            '2022-01-01'::date,
-            '2030-12-31'::date,
-            interval '1 day'
-        )::date as full_date
+    {{ date_spine("'2022-01-01'", "'2030-12-31'") }}
 
 ),
 
 final as (
 
     select
-        to_char(full_date, 'YYYYMMDD')::integer
+        {{ date_key('full_date') }}
             as date_key,
 
         full_date,
 
-        extract(year from full_date)::integer
+        cast(extract(year from full_date) as integer)
             as year,
 
-        extract(quarter from full_date)::integer
+        cast(extract(quarter from full_date) as integer)
             as quarter,
 
-        extract(month from full_date)::integer
+        cast(extract(month from full_date) as integer)
             as month,
 
-        trim(to_char(full_date, 'Month'))
+        {{ month_name('full_date') }}
             as month_name,
 
-        extract(day from full_date)::integer
+        cast(extract(day from full_date) as integer)
             as day_of_month,
 
-        extract(isodow from full_date)::integer
+        cast({{ iso_day_of_week('full_date') }} as integer)
             as day_of_week_iso,
 
-        extract(week from full_date)::integer
+        cast(extract(week from full_date) as integer)
             as week_of_year_iso,
 
-        extract(isoyear from full_date)::integer
+        cast({{ iso_year('full_date') }} as integer)
             as iso_year,
 
-        (extract(isodow from full_date) in (6, 7))
+        ({{ iso_day_of_week('full_date') }} in (6, 7))
             as is_weekend
 
     from date_spine

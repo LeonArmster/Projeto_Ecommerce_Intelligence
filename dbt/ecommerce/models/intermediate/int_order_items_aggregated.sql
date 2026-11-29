@@ -14,12 +14,24 @@ aggregated as (
         count(distinct product_id) as distinct_products,
         sum(quantity) as total_quantity,
 
-        sum(gross_amount) as gross_amount,
-        sum(discount_amount) as discount_amount,
-        sum(net_amount) as net_amount,
+        cast(
+            sum(gross_amount)
+            as decimal(28, 2)
+        ) as gross_amount,
 
-        sum(
-            weight_kg * quantity
+        cast(
+            sum(discount_amount)
+            as decimal(28, 6)
+        ) as discount_amount,
+
+        cast(
+            sum(net_amount)
+            as decimal(28, 6)
+        ) as net_amount,
+
+        cast(
+            sum(weight_kg * quantity)
+            as decimal(28, 4)
         ) as total_weight_kg
 
     from order_items

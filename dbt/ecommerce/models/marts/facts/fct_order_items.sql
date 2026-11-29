@@ -43,9 +43,8 @@ final as (
         o.customer_id,
 
         o.order_at,
-        to_char(o.order_at, 'YYYYMMDD')::integer
+        {{ date_key('o.order_at') }}
             as order_date_key,
-
         o.order_status,
         o.shipping_type,
 

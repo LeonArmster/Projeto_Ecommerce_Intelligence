@@ -24,18 +24,28 @@ enriched as (
         oi.quantity,
         oi.unit_price,
         oi.discount_pct,
-        oi.quantity * oi.unit_price
-            as gross_amount,
-        oi.quantity
+
+        cast(
+            oi.quantity * oi.unit_price
+            as decimal(24, 2)
+        ) as gross_amount,
+
+        cast(
+            oi.quantity
             * oi.unit_price
             * oi.discount_pct
-            as discount_amount,
-        oi.quantity
+            as decimal(24, 6)
+        ) as discount_amount,
+
+        cast(
+            oi.quantity
             * oi.unit_price
             * (1 - oi.discount_pct)
-            as net_amount
+            as decimal(24, 6)
+        ) as net_amount
 
     from order_items oi
+
     left join products p
         on oi.product_id = p.product_id
 

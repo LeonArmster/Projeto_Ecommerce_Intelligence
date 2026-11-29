@@ -1,5 +1,7 @@
 dbt-core==1.12.6
 dbt-postgres==1.11.0
+dbt-databricks==1.13.1
+databricks-sdk==0.157.0
 psycopg[binary]
 pandas
 numpy

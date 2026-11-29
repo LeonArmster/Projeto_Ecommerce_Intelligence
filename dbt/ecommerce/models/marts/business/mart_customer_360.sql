@@ -1,7 +1,11 @@
-
 {{ config(materialized='table') }}
 
-{% set reference_date = var('customer_reference_date', run_started_at.strftime('%Y-%m-%d')) %}
+{% set reference_date = var(
+    'customer_reference_date',
+    run_started_at.strftime('%Y-%m-%d')
+) %}
+
+{% set reference_date_sql = "'" ~ reference_date ~ "'" %}
 
 with customers as (
 
@@ -26,7 +30,8 @@ orders as (
         net_amount
 
     from {{ ref('fct_orders') }}
-    where order_at::date <= '{{ reference_date }}'::date
+
+    where cast(order_at as date) <= cast('{{ reference_date }}' as date)
 
 ),
 
@@ -35,12 +40,14 @@ ranked_completed_orders as (
     select
         customer_id,
         order_at,
+
         row_number() over (
             partition by customer_id
             order by order_at, order_id
         ) as purchase_number
 
     from orders
+
     where order_status = 'completed'
 
 ),
@@ -49,13 +56,11 @@ second_purchases as (
 
     select
         customer_id,
-        max(order_at) filter (
-            where purchase_number = 2
-        ) as second_purchase_at
+        order_at as second_purchase_at
 
     from ranked_completed_orders
-    where purchase_number <= 2
-    group by customer_id
+
+    where purchase_number = 2
 
 ),
 
@@ -93,6 +98,7 @@ customer_metrics as (
         ) as last_purchase_at
 
     from orders
+
     group by customer_id
 
 ),
@@ -111,34 +117,35 @@ final as (
         coalesce(m.cancelled_orders, 0) as cancelled_orders,
         coalesce(m.processing_orders, 0) as processing_orders,
 
+        case
+            when coalesce(m.completed_orders, 0) >= 2
+                then true
+            else false
+        end as is_repeat_customer,
+
         coalesce(m.lifetime_revenue, 0) as lifetime_revenue,
 
-        case
-            when m.completed_orders > 0
-            then round(
-                m.lifetime_revenue
-                / m.completed_orders, 2
-            )
-            else 0
-        end as average_order_value,
-
         m.first_purchase_at,
+        sp.second_purchase_at,
         m.last_purchase_at,
-
-        (coalesce(m.completed_orders, 0) >= 2) as is_repeat_customer,
 
         case
             when sp.second_purchase_at is not null
-            then sp.second_purchase_at::date - m.first_purchase_at::date
+            then {{ days_between(
+                'm.first_purchase_at',
+                'sp.second_purchase_at'
+            ) }}
         end as days_to_second_purchase,
 
         case
             when m.completed_orders > 0
             then round(
-                m.completed_orders::numeric * 30.0
+                cast(m.completed_orders as decimal(18, 4)) * 30.0
                 / greatest(
-                    '{{ reference_date }}'::date
-                    - m.first_purchase_at::date + 1,
+                    {{ days_between(
+                        'm.first_purchase_at',
+                        reference_date_sql
+                    ) }} + 1,
                     1
                 ),
                 2
@@ -147,10 +154,10 @@ final as (
 
         case
             when m.last_purchase_at is not null
-            then (
-                '{{ reference_date }}'::date
-                - m.last_purchase_at::date
-            )
+            then {{ days_between(
+                'm.last_purchase_at',
+                reference_date_sql
+            ) }}
         end as days_since_last_purchase
 
     from customers c

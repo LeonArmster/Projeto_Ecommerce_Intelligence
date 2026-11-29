@@ -62,19 +62,31 @@ retained_customers as (
 
 ),
 
+calendar_months as (
+
+    select distinct
+        cast(
+            date_trunc('month', full_date)
+            as date
+        ) as activity_month
+
+    from {{ ref('dim_date') }}
+
+    where full_date <= cast('{{ reference_date }}' as date)
+
+),
+
 cohort_months as (
 
     select
         c.cohort_month,
-        gs.activity_month::date as activity_month,
+        m.activity_month,
         c.cohort_customers
 
     from cohort_sizes c
-    cross join lateral generate_series(
-        c.cohort_month,
-        date_trunc('month', '{{ reference_date }}'::date)::date,
-        interval '1 month'
-    ) as gs(activity_month)
+
+    inner join calendar_months m
+        on m.activity_month >= c.cohort_month
 
 )
 
