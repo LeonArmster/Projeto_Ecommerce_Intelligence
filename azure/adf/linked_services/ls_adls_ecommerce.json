@@ -1,0 +1,11 @@
+
+{
+    "name": "ls_adls_ecommerce",
+    "properties": {
+        "annotations": [],
+        "type": "AzureBlobFS",
+        "typeProperties": {
+            "url": "https://<storage-account-name>.dfs.core.windows.net/"
+        }
+    }
+}

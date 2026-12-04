@@ -1,0 +1,29 @@
+{
+    "name": "ds_processed_parquet",
+    "properties": {
+        "linkedServiceName": {
+            "referenceName": "ls_adls_ecommerce",
+            "type": "LinkedServiceReference"
+        },
+        "parameters": {
+            "file_name": {
+                "type": "string",
+                "defaultValue": "customers.parquet"
+            }
+        },
+        "annotations": [],
+        "type": "Parquet",
+        "typeProperties": {
+            "location": {
+                "type": "AzureBlobFSLocation",
+                "fileName": {
+                    "value": "@dataset().file_name",
+                    "type": "Expression"
+                },
+                "fileSystem": "processed"
+            },
+            "compressionCodec": "snappy"
+        },
+        "schema": []
+    }
+}
