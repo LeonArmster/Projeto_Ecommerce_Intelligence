@@ -183,3 +183,7 @@ For a fresh database, use the existing initial-generation and `ecommerce_intelli
 The DAG is configured for daily scheduling (`0 6 * * *`). Confirm the intended timezone and unpause the DAG only when automatic execution is desired. Successful manual runs validate the workflow but do not, by themselves, confirm that a scheduled run has occurred.
 
 ---
+
+## Multi-platform configuration
+
+Configure and bootstrap Databricks before running the current DAG; see [portability](portability.md). Azure is optional and disabled by default. For Azure resources, identity, environment variables and manual execution see [Azure integration](azure.md). Rebuild the Airflow image after dependency changes with `docker compose build`, then recreate the services with `docker compose up -d`.

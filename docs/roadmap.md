@@ -32,204 +32,28 @@ Completed capabilities include:
 
 ## Roadmap
 
-The project is designed to evolve incrementally rather than adding technologies without a business purpose.
+| Milestone | Status |
+|---|---|
+| V1 — Data platform and local AI foundation | Complete |
+| V2 — Advanced analytics engineering and BI | Released v2.0.0 |
+| V2.1 — Engineering quality and documentation | Partially delivered; ongoing |
+| V3 — Multi-platform pipeline | Functional scope complete; release pending |
+| V3.1 — Dashboard | Delivered early in V2 |
+| V4 — AI Analyst | Next |
 
-## V1 — Data Platform + AI Foundation
+V3 delivers shared dbt models on PostgreSQL and Databricks, Delta MERGE, Unity Catalog, optional ADLS Gen2 and Azure Data Factory integration, metadata reconciliation and Airflow FinOps controls. Azure SQL is deferred; BigQuery is backlog.
 
-**Status: Complete**
+## V4 — AI Analyst
 
-Focus:
+Extend the existing Business Brief with controlled analytical investigation using local AI and existing dbt marts. Planned steps:
 
-- Data Engineering;
-- Analytics Engineering;
-- orchestration;
-- data quality;
-- local Generative AI;
-- structured business interpretation.
+- Generate semantic schema cards from dbt metadata.
+- Implement controlled list_marts, describe_mart, get_metric and run_query tools.
+- Enforce read-only SQL, allowlisted relations, query limits, timeouts and restricted database credentials; evaluate SQL parsing with sqlglot.
+- Implement a simple Python tool-calling loop with execution traces and evidence-grounded responses.
+- Evaluate on approximately 30 questions, measuring execution accuracy, refusal behavior, latency, tokens and cost.
+- Consider MCP only if it provides a clear integration benefit.
 
----
+## Backlog
 
-## V2 — Advanced Analytics Engineering
-
-**Status: Core scope complete; release pending.** Customer 360, repeat purchase, cohort retention, product and logistics marts and Streamlit are delivered. The following original topics include optional enhancements not required for V2 closure:
-
-- dimensional modeling;
-- `dim_customers`;
-- `dim_products`;
-- `dim_date`;
-- additional fact tables;
-- customer behavior marts;
-- product performance marts;
-- logistics marts;
-- advanced incremental strategies;
-- SCD patterns;
-- dbt macros;
-- generic tests;
-- singular tests;
-- contracts;
-- source freshness;
-- exposures;
-- improved synthetic-data integrity.
-
----
-
-## Next phase — AI Engineering
-
-Extend the existing Business Brief to customer, product and logistics contexts; validate structured outputs and factual grounding; then introduce controlled analytical tools for investigation. Keep the local provider and existing dbt metrics. Delivery-risk ML remains a future milestone.
-
-## Future milestone — Machine Learning: Delivery Risk
-
-Goal:
-
-> Predict the probability that an order will be delivered late.
-
-Planned components:
-
-```text
-dbt Feature Mart
-      ↓
-Training Dataset
-      ↓
-ML Training
-      ↓
-Experiment Tracking
-      ↓
-Model
-      ↓
-Predictions
-      ↓
-Explainability
-```
-
-Potential technologies:
-
-- scikit-learn;
-- XGBoost;
-- CatBoost;
-- MLflow;
-- SHAP.
-
----
-
-## V4 — Customer Intelligence
-
-Potential capabilities:
-
-- RFM analysis;
-- customer segmentation;
-- customer behavior features;
-- repeat-purchase propensity;
-- customer lifetime value;
-- customer profiles.
-
----
-
-## V5 — AI Data Analyst
-
-The current Business Brief is intentionally limited to interpreting predefined metrics.
-
-A future AI Analyst will be able to investigate analytical questions using controlled tools.
-
-Example:
-
-```text
-User:
-"Why did sales decrease?"
-
-        ↓
-
-AI Analyst
-
-        ├── investigates categories
-        ├── investigates regions
-        ├── investigates customers
-        ├── investigates logistics
-        └── compares periods
-
-        ↓
-
-Evidence-based synthesis
-```
-
-Planned concepts:
-
-- tool calling;
-- semantic context;
-- controlled analytical tools;
-- context engineering;
-- AI guardrails.
-
----
-
-## V6 — Application Layer
-
-Expose the platform through an application.
-
-Potential architecture:
-
-```text
-Frontend
-   │
-   ▼
-FastAPI
-   │
-   ├── Analytics
-   ├── Machine Learning
-   └── AI
-          │
-          ▼
-      PostgreSQL
-```
-
-Potential deployment options include Supabase for lightweight public data access.
-
----
-
-## V7 — Databricks / Lakehouse
-
-The same project will later be adapted to a Lakehouse architecture.
-
-Potential architecture:
-
-```text
-Object Storage
-      ↓
-Bronze
-      ↓
-Silver
-      ↓
-Gold
-      ↓
-Delta Lake
-```
-
-Planned technologies:
-
-- PySpark;
-- Delta Lake;
-- Databricks;
-- MLflow;
-- Unity Catalog;
-- Databricks Workflows;
-- Model Serving.
-
-The synthetic dataset can also be scaled from millions to tens or hundreds of millions of records to create a workload where distributed processing has a clear technical purpose.
-
----
-
-## V8 — Azure Cloud Architecture
-
-Final infrastructure evolution may include:
-
-- Azure Data Lake Storage;
-- Azure Databricks;
-- secrets and identity management;
-- cloud networking;
-- deployment;
-- monitoring;
-- cost management;
-- CI/CD.
-
-Cloud resources will be introduced only when they provide a clear architectural learning objective.
-
----
+Delivery-risk ML (feature marts, CatBoost/XGBoost, tracking and SHAP), additional customer intelligence, API/application layer, BigQuery, AWS/GCP, Azure SQL, production security and cloud deployment. Prioritize by learning value, business purpose and cost.
