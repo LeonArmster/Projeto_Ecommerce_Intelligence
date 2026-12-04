@@ -44,4 +44,4 @@ On Windows Git Bash, exclude DATABRICKS_HTTP_PATH from MSYS environment conversi
 
 ## Limitations and next steps
 
-Full Parquet snapshots are uploaded even for small increments. MERGE does not propagate source deletions, and transactions are per table rather than atomic across warehouses. Historical snapshots may differ because of initialization timing. AI and dashboard consumption remain on PostgreSQL. BigQuery compatibility and cloud cost comparisons are pending. Timings are observations, not benchmarks.
+Full Parquet snapshots are uploaded even for small increments. MERGE does not propagate source deletions, and transactions are per table rather than atomic across warehouses. Historical snapshots may differ because of initialization timing. AI and dashboard consumption remain on PostgreSQL. Azure ADLS Gen2 and ADF form a separate optional storage branch, not a dbt target. Azure SQL was deferred due to provisioning restrictions. BigQuery compatibility and cloud cost comparisons are pending. See [Azure integration](azure.md). Timings are observations, not benchmarks.
