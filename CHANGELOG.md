@@ -4,13 +4,24 @@ Notable project changes are recorded here. This project uses versioned GitHub re
 
 ## Versioning policy
 
-The repository's GitHub release tags use `vMAJOR.MINOR.PATCH` (for example, `v1.0.0`). The Python package version in `pyproject.toml` uses the same number without the `v` prefix (for example, `1.0.0`). Prepare a version bump and lockfile refresh when cutting a new release; keep changes under `[Unreleased]` until that release is published. Historical tags are not rewritten.
+The repository's GitHub release tags use `vMAJOR.MINOR.PATCH` (for example, `v1.0.0`). Python package metadata is independent of platform release tags; update it when packaging requires it. Keep changes under `[Unreleased]` until published. Historical tags are not rewritten.
 
 The `v1.0.0` tag predates this metadata alignment; updating the current package metadata does not modify that historical tag.
 
 ## [Unreleased]
 
-No changes yet.
+Documentation and engineering cleanup.
+
+## [v3.0.0] — 2026-12-04
+
+- Shared PostgreSQL and Databricks dbt models, Delta MERGE and Unity Catalog.
+- Optional ADLS Gen2 and Data Factory branch, resource-scoped identity and metadata reconciliation.
+- Parallel Airflow orchestration and FinOps controls.
+
+## [v2.0.0] — 2026-11-23
+
+- Customer, product and logistics analytics, repeat purchase and cohort retention.
+- Streamlit dashboard consuming analytical marts.
 
 ## [v1.1.0] — 2026-11-23
 

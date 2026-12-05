@@ -1,5 +1,7 @@
 # E-commerce Intelligence Platform
 
+[![Python Tests](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/actions/workflows/pytest.yml/badge.svg)](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/actions/workflows/pytest.yml)
+
 > An end-to-end platform combining Data Engineering, Analytics Engineering and local Generative AI using synthetic e-commerce data.
 
 ## Overview
@@ -100,7 +102,7 @@ V2 adds dimensional models, customer behavior, product and logistics marts, repe
 - Azure: seven Parquet entities, 6,880,803 rows per layer, matching logical schemas across local, RAW and PROCESSED; metadata reconciliation took 3.01 seconds.
 - Final observed Azure-enabled DAG: 12/12 successful tasks in 3m 31s. Disabled mode: nine successful and three skipped tasks in 4m.
 - Same-day generator replay produced no new records or pending-state updates in the observed run.
-- Azure SQL is deferred due to provisioning restrictions; Azure is a storage and orchestration integration, not a third dbt warehouse. BigQuery remains backlog. V3.0.0 release is pending.
+- Azure SQL is deferred due to provisioning restrictions; Azure is a storage and orchestration integration, not a third dbt warehouse. BigQuery remains backlog. V3.0.0 is released.
 
 ## Business Dashboard
 
@@ -122,6 +124,7 @@ A lightweight Streamlit dashboard consumes the dbt analytical marts. See [dashbo
 ## Releases and Roadmap
 
 - [v1.0.0 — Initial End-to-End Data Platform](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/releases/tag/v1.0.0)
+- [v3.0.0 — Multi-platform Data Pipeline](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/releases/tag/v3.0.0)
 - [v2.0.0 — Analytics Engineering & Business Intelligence](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/releases/tag/v2.0.0)
 - [Issues and planned improvements](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/issues)
 - [Project roadmap](docs/roadmap.md)

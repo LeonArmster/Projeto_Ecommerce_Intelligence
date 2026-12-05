@@ -6,7 +6,7 @@ This file documents conventions for contributors and coding assistants. Keep cha
 
 - Use only synthetic or explicitly public data. Never commit company data, credentials, tokens, production exports, or local `.env` files.
 - Preserve the existing Python 3.12 / uv, PostgreSQL, dbt, Airflow, Docker Compose, and Ollama architecture unless a change is explicitly scoped and justified.
-- Prefer small PRs linked to an Issue. Avoid unrelated refactoring, mass formatting, and speculative infrastructure.
+- Prefer small PRs and English Conventional Commits; use issues when useful. Avoid unrelated refactoring, mass formatting, and speculative infrastructure.
 - Keep README concise; put detailed operational instructions in `docs/`. Update documentation when behavior changes.
 
 ## Python and dependencies
@@ -47,8 +47,8 @@ This file documents conventions for contributors and coding assistants. Keep cha
 
 ## Airflow and Docker
 
-- The DAG `ecommerce_intelligence_pipeline` has three dependent TaskGroups: ingestion → transformation → ai.
-- Within ingestion: incremental generation → CSV staging → RAW UPSERT. Within transformation: dbt snapshot → dbt build (including configured tests).
+- The DAG `ecommerce_intelligence_pipeline` generates shared Parquet data, then runs PostgreSQL, Databricks and optional Azure TaskGroups in parallel.
+- PostgreSQL: CSV staging → RAW UPSERT → dbt build → AI brief. Databricks: upload → Delta MERGE → dbt build. Azure: enable check → upload → ADF → metadata reconciliation; disabled by default.
 - AI must run only after successful transformations and data-quality checks. Preserve retries, task IDs, and execution timeouts unless the change requires otherwise.
 - The DAG uses the America/Sao_Paulo timezone and a daily 06:00 schedule. Verify scheduling changes before enabling automatic runs.
 - Airflow runs in Docker; host Ollama is accessed through `host.docker.internal:11434`, not the container's `localhost`.
@@ -59,3 +59,7 @@ This file documents conventions for contributors and coding assistants. Keep cha
 - Keep `.env.example` illustrative; use environment variables for secrets.
 - Before merging, verify the affected layer (Python tests, dbt build, DAG parse, or documentation links as appropriate).
 - Record actual measured results; do not fabricate performance baselines or claim CI validates behavior it does not exercise.
+
+## Pragmatic engineering
+
+Prefer the smallest reliable solution. Add safeguards for material regressions and record lessons in `docs/agent-lessons.md`. Keep CI local to synthetic PostgreSQL data unless cloud validation is explicitly required. Do not introduce infrastructure or processes solely for completeness.
