@@ -37,11 +37,20 @@ Completed capabilities include:
 | V1 — Data platform and local AI foundation | Complete |
 | V2 — Advanced analytics engineering and BI | Released v2.0.0 |
 | V2.1 — Engineering quality and documentation | Partially delivered; ongoing |
-| V3 — Multi-platform pipeline | Functional scope complete; release pending |
+| V3 — Multi-platform pipeline | Released v3.0.0 |
 | V3.1 — Dashboard | Delivered early in V2 |
 | V4 — AI Analyst | Next |
 
 V3 delivers shared dbt models on PostgreSQL and Databricks, Delta MERGE, Unity Catalog, optional ADLS Gen2 and Azure Data Factory integration, metadata reconciliation and Airflow FinOps controls. Azure SQL is deferred; BigQuery is backlog.
+
+## Next — essential engineering quality
+
+1. Documentation cleanup and material regression lessons.
+2. Focused regression tests, Ruff and minimal Python CI improvements.
+3. Deterministic synthetic CI dataset, PostgreSQL dbt build and artifacts.
+4. Publish dbt docs on GitHub Pages and document dashboard exposures.
+
+Avoid arbitrary coverage targets, full legacy formatting, cloud CI and dashboard expansion. Basic main protection is useful after checks are stable. Then proceed to V4; no additional warehouse is required.
 
 ## V4 — AI Analyst
 
