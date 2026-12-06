@@ -34,6 +34,13 @@ models:
         data_tests:
           - not_null
 
+      - name: average_order_value
+        description: >
+          Ticket médio por cliente. Receitas líquidas dos pedidos concluídos
+          divididas pelo número de pedidos concluídos, arredondado para
+          duas casas decimais. Clientes com zero pedidos concluídos têm
+          average_order_value igual a zero.
+
       - name: is_repeat_customer
         description: "True when the customer has at least two completed orders."
         data_tests:
