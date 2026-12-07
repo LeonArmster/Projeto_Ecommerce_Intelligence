@@ -70,6 +70,17 @@ The platform supports **two ingestion modes**: an initial full load and a recurr
 
 `ecommerce_intelligence.load.load_raw` is retained for initial database population or deliberate reloads. It uses `TRUNCATE` and PostgreSQL `COPY` to load the seven RAW entities: `customers`, `products`, `orders`, `order_items`, `payments`, `shipments`, and `reviews`.
 
+## Isolated CI Fixture
+
+`ecommerce_intelligence.generator.generate_ci` creates a deterministic, small
+synthetic dataset under `data/ci/raw` and `data/ci/processed`. It does not write
+to the development `data/raw` or `data/processed` directories.
+
+`ecommerce_intelligence.load.load_ci_raw` is a separate bootstrap entry point.
+It requires `POSTGRES_DB=ecommerce_test`, verifies the connected database, and
+refuses to create tables when a `raw` schema already exists. It uses the same
+RAW table SQL and streaming loader as the regular initial load.
+
 ## Incremental Synthetic Data Generation
 
 `ecommerce_intelligence.generator.generate_incremental` updates the existing synthetic datasets without recreating the complete history. `customers` and `products` remain static reference datasets; the five transactional datasets are maintained incrementally:

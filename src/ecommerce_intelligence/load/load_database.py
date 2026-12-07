@@ -3,6 +3,8 @@
 # ============================================
 # Bibliotecas
 import logging
+from pathlib import Path
+
 from ecommerce_intelligence.database.database_connection import read_query
 
 
@@ -27,12 +29,19 @@ def truncate_table(
 def copy_table(
     connection,
     table_name: str,
-    file_path: str,
+    file_path: str | Path,
 ) -> None:
+    path = Path(file_path)
 
-    query = read_query("copy_data.sql").format(table_name=table_name, file_path=file_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Arquivo não encontrado: {path}")
 
-    logger.info("Executando COPY %s -> raw.%s", file_path, table_name)
+    query = read_query("copy_data.sql").format(table_name=table_name)
+
+    logger.info("Executando COPY %s -> raw.%s", path, table_name)
 
     with connection.cursor() as cursor:
-        cursor.execute(query)
+        with cursor.copy(query) as copy:
+            with path.open("rb") as file:
+                while chunk := file.read(1024 * 1024):
+                    copy.write(chunk)

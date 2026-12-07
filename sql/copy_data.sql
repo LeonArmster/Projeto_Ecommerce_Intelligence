@@ -1,7 +1,9 @@
 COPY raw.{table_name}
-FROM '{file_path}'
+FROM STDIN
 WITH (
     FORMAT CSV,
     HEADER TRUE,
-    DELIMITER '|'
+    DELIMITER '|',
+    NULL '',
+    ENCODING 'UTF8'
 );

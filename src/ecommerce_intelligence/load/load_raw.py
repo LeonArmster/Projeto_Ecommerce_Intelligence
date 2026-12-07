@@ -3,7 +3,10 @@
 # ============================================
 # Bibliotecas
 import logging
+from pathlib import Path
 from time import perf_counter
+
+from ecommerce_intelligence.config.config import processed_dir
 from ecommerce_intelligence.load.load_database import truncate_table, copy_table
 from ecommerce_intelligence.database.database_connection import db_connection
 
@@ -17,6 +20,37 @@ tables = [
     "shipments",
     "reviews",
 ]
+
+
+def load_raw_tables(connection, source_dir: Path) -> None:
+    for table in tables:
+        start_table = perf_counter()
+
+        logging.info(
+            "Iniciando carga da tabela raw.%s.",
+            table,
+        )
+
+        truncate_table(
+            connection,
+            table_name=table,
+        )
+
+        copy_table(
+            connection,
+            table_name=table,
+            file_path=source_dir / f"{table}.csv",
+        )
+
+        connection.commit()
+
+        elapsed = perf_counter() - start_table
+
+        logging.info(
+            "Tabela raw.%s carregada em %.2f segundos.",
+            table,
+            elapsed,
+        )
 
 
 def main() -> None:
@@ -38,36 +72,7 @@ def main() -> None:
 
     try:
 
-        for table in tables:
-
-            start_table = perf_counter()
-
-            logging.info(
-                "Iniciando carga da tabela raw.%s.",
-                table,
-            )
-
-            truncate_table(
-                conexao,
-                table_name=table,
-            )
-
-            copy_table(
-                conexao,
-                table_name=table,
-                file_path=f"/data/processed/{table}.csv",
-            )
-
-            # Confirma TRUNCATE + COPY da tabela
-            conexao.commit()
-
-            elapsed = perf_counter() - start_table
-
-            logging.info(
-                "Tabela raw.%s carregada em %.2f segundos.",
-                table,
-                elapsed,
-            )
+        load_raw_tables(conexao, processed_dir)
 
     except Exception:
 
