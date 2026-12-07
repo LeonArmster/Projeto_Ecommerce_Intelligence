@@ -2,9 +2,9 @@ version: 2
 
 sources:
   - name: ecommerce_raw
-    description: "Dados brutos do e-commerce carregados no PostgreSQL."
+    description: "Raw e-commerce data."
 
-    database: ecommerce
+    database: "{{ target.catalog if target.type == 'databricks' else target.database }}"
     schema: raw
 
     tables:

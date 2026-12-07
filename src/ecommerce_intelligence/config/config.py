@@ -13,6 +13,8 @@ data_dir = main_dir/'data'
 processed_dir = data_dir/'processed'
 raw_dir = data_dir/'raw'
 sample_dir = data_dir/'samples'
+ci_data_dir = data_dir/'ci'
+ci_processed_dir = ci_data_dir/'processed'
 
 # Caminho do sql
 sql_dir = main_dir/'sql'
@@ -31,4 +33,3 @@ pg_port=os.getenv("POSTGRES_PORT")
 pg_dbname=os.getenv("POSTGRES_DB")
 pg_user=os.getenv("POSTGRES_USER")
 pg_password=os.getenv("POSTGRES_PASSWORD")
-
