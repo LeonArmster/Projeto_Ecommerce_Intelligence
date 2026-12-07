@@ -34,6 +34,7 @@ dbt/dbt_packages/
 dbt/**/target/
 dbt/**/logs/
 dbt/**/dbt_packages/
+.user.yml
 
 # IDE
 .vscode/

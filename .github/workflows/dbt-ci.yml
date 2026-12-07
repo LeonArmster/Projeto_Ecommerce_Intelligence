@@ -1,0 +1,85 @@
+name: dbt CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dbt-build:
+    name: Run dbt build
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: ecommerce_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d ecommerce_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ci_user
+      POSTGRES_PASSWORD: ci_password
+      POSTGRES_DB: ecommerce_test
+      PYTHON_DOTENV_DISABLED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --locked --no-dev
+
+      - name: Generate deterministic CI dataset
+        run: uv run --no-sync python -m ecommerce_intelligence.generator.generate_ci
+
+      - name: Bootstrap isolated RAW database
+        run: uv run --no-sync python -m ecommerce_intelligence.load.load_ci_raw
+
+      - name: Run dbt build
+        run: >-
+          uv run --no-sync dbt build
+          --project-dir dbt/ecommerce
+          --profiles-dir .github/dbt-ci
+          --target ci
+          --target-path target/ci
+          --vars '{"customer_reference_date": "2025-12-31", "logistics_reference_date": "2025-12-31"}'
+
+      - name: Upload dbt artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-ci-artifacts
+          path: |
+            dbt/ecommerce/target/ci/manifest.json
+            dbt/ecommerce/target/ci/run_results.json
+          if-no-files-found: ignore
