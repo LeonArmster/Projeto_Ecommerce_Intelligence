@@ -36,26 +36,31 @@ Completed capabilities include:
 |---|---|
 | V1 — Data platform and local AI foundation | Complete |
 | V2 — Advanced analytics engineering and BI | Released v2.0.0 |
-| V2.1 — Engineering quality and documentation | Partially delivered; ongoing |
+| V2.1 — Engineering quality and documentation | Complete (engineering scope) |
 | V3 — Multi-platform pipeline | Released v3.0.0 |
 | V3.1 — Dashboard | Delivered early in V2 |
 | V4 — AI Analyst | Next |
 
 V3 delivers shared dbt models on PostgreSQL and Databricks, Delta MERGE, Unity Catalog, optional ADLS Gen2 and Azure Data Factory integration, metadata reconciliation and Airflow FinOps controls. Azure SQL is deferred; BigQuery is backlog.
 
-## Next — essential engineering quality
+## Completed — essential engineering quality
 
-1. Documentation cleanup and material regression lessons.
-2. Focused regression tests, Ruff and minimal Python CI improvements.
-3. Deterministic synthetic CI dataset, PostgreSQL dbt build and artifacts.
-4. Publish dbt docs on GitHub Pages and document dashboard exposures.
+- Documentation cleanup and material regression lessons.
+- Focused regression tests, Ruff, Python CI and required PR checks.
+- Deterministic synthetic CI dataset, isolated PostgreSQL dbt build and artifacts.
+- Complete model, source and snapshot column documentation (316/316 in the local physical audit), plus Streamlit exposure.
+- Automated documentation publication to GitHub Pages and Azure Static Web Apps from one build.
 
-Avoid arbitrary coverage targets, full legacy formatting, cloud CI and dashboard expansion. Basic main protection is useful after checks are stable. Then proceed to V4; no additional warehouse is required.
+- [GitHub Pages — dbt Docs](https://leonarmster.github.io/Projeto_Ecommerce_Intelligence/)
+- [Azure Static Web Apps — dbt Docs](https://black-plant-02ac5790f.8.azurestaticapps.net)
+
+The next implementation milestone is V4. No additional warehouse, infrastructure delivery or intermediate release is required.
 
 ## V4 — AI Analyst
 
 Extend the existing Business Brief with controlled analytical investigation using local AI and existing dbt marts. Planned steps:
 
+- Preserve the existing provider abstraction and use Ollama initially; keep agent logic independent of REST-based model providers. Additional adapters require an explicit integration contract and approval.
 - Generate semantic schema cards from dbt metadata.
 - Implement controlled list_marts, describe_mart, get_metric and run_query tools.
 - Enforce read-only SQL, allowlisted relations, query limits, timeouts and restricted database credentials; evaluate SQL parsing with sqlglot.
