@@ -2,76 +2,138 @@ version: 2
 
 sources:
   - name: ecommerce_raw
-    description: "Raw e-commerce data."
+    description: >
+      Seven raw e-commerce tables used as the dbt source layer. Column
+      meanings below are inferred from the staging projections and snapshots;
+      source-system constraints beyond the declared tests are not assumed.
 
     database: "{{ target.catalog if target.type == 'databricks' else target.database }}"
     schema: raw
 
     tables:
       - name: customers
-        description: "Cadastro de clientes."
+        description: Customer registration attributes used by staging and snapshots.
         columns:
           - name: customer_id
+            description: Stable customer identifier used to join customer records to orders.
             data_tests:
               - unique
               - not_null
+          - name: birth_date
+            description: Customer date of birth; its source timezone and precision are not defined here.
+          - name: state
+            description: State associated with the customer registration; the source does not establish a geographic coding standard.
+          - name: created_at
+            description: Timestamp when the customer record was created.
 
       - name: products
-        description: "Catálogo de produtos."
+        description: Product catalog attributes used to enrich order items.
+        columns:
+          - name: product_id
+            description: Stable product identifier used to associate catalog records with order items.
+          - name: category
+            description: Product category as recorded in the catalog.
+          - name: brand
+            description: Product brand as recorded in the catalog.
+          - name: base_price
+            description: Catalog base price; the currency is not identified in the available model logic.
+          - name: weight_kg
+            description: Catalog product weight in kilograms.
 
       - name: orders
-        description: "Pedidos realizados pelos clientes."
-
-
-
+        description: Order headers, including the source order date and current order attributes.
         columns:
           - name: order_id
-            description: "Identificador único do pedido."
+            description: Stable identifier for an order.
             data_tests:
               - not_null
               - unique
-
           - name: customer_id
-            description: "Cliente responsável pelo pedido."
+            description: Identifier of the customer who placed the order.
             data_tests:
               - not_null
               - relationships:
                   arguments:
                     to: source('ecommerce_raw', 'customers')
                     field: customer_id
-
-
+          - name: order_date
+            description: Source order timestamp, renamed to order_at in staging.
+          - name: order_status
+            description: Current order status. The staging tests accept completed, processing, and cancelled.
+          - name: shipping_type
+            description: Selected shipping type. The staging tests accept economy, standard, and express.
 
       - name: order_items
-        description: "Itens associados aos pedidos."
-
+        description: Product lines associated with orders.
         columns:
           - name: order_item_id
+            description: Stable identifier for an individual order line.
             data_tests:
               - not_null
               - unique
-
           - name: order_id
+            description: Identifier of the order containing the line.
             data_tests:
               - not_null
               - relationships:
                   arguments:
                     to: source('ecommerce_raw', 'orders')
                     field: order_id
-
           - name: product_id
+            description: Identifier of the catalog product on the line.
             data_tests:
               - not_null
               - relationships:
                   arguments:
                     to: source('ecommerce_raw', 'products')
                     field: product_id
+          - name: quantity
+            description: Number of units on the order line.
+          - name: unit_price
+            description: Unit price charged on the order line; currency is not specified.
+          - name: discount_pct
+            description: Discount fraction used directly by the model arithmetic; no range constraint is defined in dbt.
 
       - name: payments
-        description: "Informações de pagamento dos pedidos."
+        description: Payment records associated with orders.
+        columns:
+          - name: payment_id
+            description: Identifier of a payment record.
+          - name: order_id
+            description: Identifier of the order associated with the payment.
+          - name: payment_method
+            description: Payment method recorded for the payment.
+          - name: payment_amount
+            description: Amount recorded for the payment; currency and reconciliation rules are not defined in the models.
+          - name: installments
+            description: Installment count recorded for the payment.
+          - name: payment_status
+            description: Payment processing status as supplied by the source.
+          - name: paid_at
+            description: Timestamp of payment confirmation when supplied.
 
       - name: shipments
-        description: "Informações logísticas e de entrega."
+        description: Shipment events and planned or actual delivery timestamps.
+        columns:
+          - name: shipment_id
+            description: Identifier of a shipment record.
+          - name: order_id
+            description: Identifier of the order associated with the shipment.
+          - name: shipped_at
+            description: Timestamp when the shipment was dispatched.
+          - name: estimated_delivery_date
+            description: Source estimated delivery timestamp, renamed to estimated_delivery_at in staging.
+          - name: delivered_at
+            description: Timestamp when delivery was completed, when supplied.
 
       - name: reviews
-        description: "Avaliações realizadas pelos clientes."
+        description: Customer ratings associated with orders.
+        columns:
+          - name: review_id
+            description: Identifier of a review record.
+          - name: order_id
+            description: Identifier of the order being reviewed.
+          - name: rating
+            description: Customer rating; the staging tests accept integer values from 1 through 5.
+          - name: created_at
+            description: Timestamp when the review was created, renamed to reviewed_at in staging.

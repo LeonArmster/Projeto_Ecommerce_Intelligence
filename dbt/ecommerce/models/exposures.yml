@@ -1,0 +1,21 @@
+
+version: 2
+
+exposures:
+  - name: ecommerce_analytics_dashboard
+    label: E-Commerce Analytics Dashboard
+    type: dashboard
+    maturity: medium
+
+    description: >
+      Streamlit dashboard providing commercial performance,
+      customer behavior, repeat purchase metrics,
+      monthly net sales, and cohort retention analysis.
+
+    depends_on:
+      - ref('mart_customer_360')
+      - ref('fct_daily_sales')
+      - ref('mart_customer_cohort_retention')
+
+    owner:
+      name: Leonardo Souza

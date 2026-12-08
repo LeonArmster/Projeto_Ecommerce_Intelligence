@@ -1,69 +1,74 @@
-
 version: 2
 
 models:
   - name: fct_order_items
     description: >
-      Tabela fato de itens de pedidos.
-      Granularidade de uma linha por order_item_id.
-      Contém medidas financeiras e chaves para
-      relacionamento com as dimensões.
-
+      Order-line fact joined to its order header. Grain: one row per
+      order_item_id. Includes order lines across all current order statuses;
+      no revenue status filter is applied. Amounts are calculated from
+      quantity, unit_price, and discount_pct, not from payment records.
+      Monetary currency is not identified.
     columns:
       - name: order_item_id
-        description: "Identificador único do item."
+        description: Stable identifier for an individual order line.
         data_tests:
           - unique
           - not_null
-
       - name: order_id
-        description: "Identificador do pedido."
+        description: Identifier of the order containing the line.
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('stg_orders')
                 field: order_id
-
       - name: product_id
-        description: "Identificador do produto."
+        description: Identifier of the product on the line.
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('dim_products')
                 field: product_id
-
       - name: customer_id
-        description: "Identificador do cliente."
+        description: Identifier of the customer who placed the order.
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('dim_customers')
                 field: customer_id
-
+      - name: order_at
+        description: Order timestamp inherited from the order header; its calendar date is used to derive order_date_key.
       - name: order_date_key
-        description: "Chave da dimensão calendário."
+        description: Integer YYYYMMDD key derived from order_at for joining to dim_date.
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('dim_date')
                 field: date_key
-
+      - name: order_status
+        description: Current order status from staging; not an order-status snapshot as of order_at.
+      - name: shipping_type
+        description: Shipping type selected for the order.
       - name: quantity
+        description: Number of product units on this order line.
         data_tests:
           - not_null
-
+      - name: unit_price
+        description: Unit price charged on the order line; currency is unspecified.
+      - name: discount_pct
+        description: Discount fraction applied to the pre-discount line amount; formula treats this as a fraction rather than a percentage from 0 to 100.
       - name: gross_amount
+        description: Pre-discount line amount calculated as quantity multiplied by unit_price.
         data_tests:
           - not_null
-
       - name: discount_amount
+        description: Line discount calculated as quantity multiplied by unit_price and discount_pct.
         data_tests:
           - not_null
-
       - name: net_amount
+        description: Post-discount line amount calculated as quantity multiplied by unit_price and (1 - discount_pct); not payment_amount.
         data_tests:
           - not_null

@@ -1,136 +1,195 @@
 version: 2
 
 models:
-  # ============================================================
-  # Tabela fato das vendas diárias
-  # ============================================================
   - name: fct_daily_sales
     description: >
-      Fato diário de performance comercial e operacional do
-      e-commerce. Mantém uma linha por data de realização
-      dos pedidos.
-
+      Aggregates int_orders_enriched by the calendar date of order_at.
+      Grain: one row per date with at least one order; dates without orders
+      are not generated. total_orders includes every current status, while
+      valid_orders and financial/unit totals include every non-cancelled
+      status (completed and processing under the staging values). This is
+      not a completed-sales-only measure. Delivery and review measures use
+      the joined order-level fields and are not additive across other grains.
+      total_customers is non-additive across dates and must be recalculated
+      as a distinct customer count from order-level data for longer periods.
+      Recalculate aggregate AOV and rates from their respective summed
+      numerators and denominators rather than averaging daily values; combine
+      average ratings weighted by reviewed_orders. safe_divide returns null
+      when its denominator is zero.
     columns:
-
       - name: order_date
-        description: "Data de realização dos pedidos."
+        description: Calendar date derived by casting order_at to date; timestamp timezone handling follows the database/session.
         data_tests:
           - not_null
           - unique
-
       - name: total_orders
-        description: "Quantidade total de pedidos realizados no dia."
+        description: Count of order rows for the date across all current statuses, including cancelled orders.
         data_tests:
           - not_null
-
       - name: valid_orders
-        description: >
-          Quantidade de pedidos não cancelados no dia.
+        description: Count of orders whose current status is not cancelled; includes processing as well as completed orders.
         data_tests:
           - not_null
-
       - name: cancelled_orders
-        description: "Quantidade de pedidos cancelados no dia."
+        description: Count of orders whose current status is cancelled.
         data_tests:
           - not_null
-
       - name: total_customers
-        description: >
-          Quantidade de clientes distintos que realizaram pedidos no dia.
+        description: Distinct customer_id count across all orders on the date, including cancelled orders. Non-additive across dates; recalculate distinct customers from order-level data for a longer period.
         data_tests:
           - not_null
-
       - name: total_units
-        description: >
-          Quantidade total de unidades associadas aos pedidos
-          não cancelados.
-
+        description: Sum of total_quantity for non-cancelled orders; zero is added for cancelled orders.
       - name: gross_amount
-        description: >
-          Valor bruto dos pedidos não cancelados antes dos descontos.
-
+        description: Sum of order-item gross_amount before discounts for non-cancelled orders; excludes cancelled orders and has unspecified currency.
       - name: discount_amount
-        description: >
-          Valor total de descontos dos pedidos não cancelados.
-
+        description: Sum of order-item discount_amount for non-cancelled orders; excludes cancelled orders and has unspecified currency.
       - name: net_amount
-        description: >
-          Valor líquido dos pedidos não cancelados após descontos.
-
-      - name: avg_order_value
-        description: >
-          Ticket médio dos pedidos não cancelados,
-          calculado como net_amount dividido por valid_orders.
-
+        description: Sum of order-item net_amount after discounts for non-cancelled orders, including processing orders; excludes cancelled orders and has unspecified currency.
       - name: delayed_orders
-        description: >
-          Quantidade de pedidos entregues após a data prevista.
-
+        description: Count of joined order rows whose is_delayed flag is true; undelivered orders have a null delay flag and are not counted.
       - name: delivered_orders
-        description: "Quantidade de pedidos com entrega concluída."
-
-      - name: delay_rate
-        description: >
-          Proporção de pedidos atrasados entre os pedidos
-          que possuem entrega concluída.
-
+        description: Count of joined order rows with delivered_at present, regardless of current order status.
       - name: reviewed_orders
-        description: "Quantidade de pedidos que receberam avaliação."
-
+        description: Count of non-null rating values on joined order rows, regardless of current order status.
       - name: avg_rating
-        description: "Nota média das avaliações recebidas no dia."
-
+        description: Arithmetic mean of non-null joined ratings for orders placed on the date, on the 1-to-5 rating scale; not additive. Combine daily results as SUM(avg_rating * reviewed_orders) / NULLIF(SUM(reviewed_orders), 0).
+      - name: avg_order_value
+        description: Daily sales AOV = net_amount / valid_orders. It uses all non-cancelled orders, not only completed orders; null when valid_orders is zero. For multiple dates, recalculate as SUM(net_amount) / NULLIF(SUM(valid_orders), 0), not as an average of daily AOVs.
       - name: cancellation_rate
-        description: >
-          Proporção de pedidos cancelados em relação ao
-          total de pedidos realizados.
-
+        description: Decimal ratio cancelled_orders / total_orders, from 0 to 1; null when total_orders is zero. For multiple dates, recalculate as SUM(cancelled_orders) / NULLIF(SUM(total_orders), 0), not as an average of daily rates.
+      - name: delay_rate
+        description: Decimal ratio delayed_orders / delivered_orders, from 0 to 1; denominator is delivered orders, not all orders, and result is null when there are none. For multiple dates, recalculate as SUM(delayed_orders) / NULLIF(SUM(delivered_orders), 0), not as an average of daily rates.
       - name: review_rate
-        description: >
-          Proporção de pedidos avaliados em relação ao
-          total de pedidos realizados.
+        description: Decimal ratio reviewed_orders / total_orders, from 0 to 1; denominator includes every order status and result is null when total_orders is zero. For multiple dates, recalculate as SUM(reviewed_orders) / NULLIF(SUM(total_orders), 0), not as an average of daily rates.
 
-
-  # ============================================================
-  # Tabela fato das ordens
-  # ============================================================
   - name: fct_orders
     description: >
-      Fato de pedidos no nível transacional, contendo uma linha
-      por pedido e atributos comerciais, financeiros, logísticos
-      e de experiência do cliente. Materializado incrementalmente
-      utilizando order_id como chave única.
-
+      Incremental order fact selecting the enriched order record and a
+      change-detection hash. Intended grain: one row per order_id, enforced
+      by its unique key and model tests. Includes all current order statuses;
+      net_amount is the sum of item amounts, not payment_amount. Status is
+      current rather than historical point-in-time state. The upstream
+      enrichment's payment and review joins can fan out if multiple records
+      match an order.
     columns:
-
       - name: order_id
-        description: "Identificador único do pedido."
+        description: Stable identifier and incremental merge key for the order.
         data_tests:
           - not_null
           - unique
-
       - name: customer_id
-        description: "Identificador do cliente."
+        description: Identifier of the customer who placed the order.
         data_tests:
           - not_null
-
       - name: order_at
-        description: "Data e hora de realização do pedido."
+        description: Timestamp when the order was placed.
         data_tests:
           - not_null
-
       - name: order_status
-        description: "Status atual do pedido."
+        description: Current order status; this fact does not reconstruct prior status versions.
         data_tests:
           - not_null
-
+      - name: shipping_type
+        description: Shipping type selected for the order.
+      - name: customer_state
+        description: State from the current staged customer record, not a historical as-of-order value.
+      - name: customer_birth_date
+        description: Birth date from the current staged customer record.
+      - name: customer_created_at
+        description: Registration timestamp from the current staged customer record.
+      - name: item_count
+        description: Number of order lines, not units; null if no item aggregate matches.
+      - name: distinct_products
+        description: Number of distinct products in the order; null if no item aggregate matches.
+      - name: total_quantity
+        description: Total units across order lines; null if no item aggregate matches.
+      - name: gross_amount
+        description: Sum of line amounts before discounts; currency is unspecified.
+      - name: discount_amount
+        description: Sum of discounts applied to order lines; currency is unspecified.
       - name: net_amount
-        description: "Valor líquido dos itens do pedido."
-
+        description: Sum of line amounts after discounts across all order statuses; not payment_amount and currency is unspecified.
+      - name: total_weight_kg
+        description: Total product weight for the order in kilograms.
+      - name: payment_id
+        description: Identifier of the joined payment record; null when no payment matches.
+      - name: payment_method
+        description: Payment method from the joined payment record.
+      - name: payment_amount
+        description: Amount from the joined payment record; it is not substituted for net_amount and its currency is unspecified.
+      - name: installments
+        description: Installment count from the joined payment record.
+      - name: payment_status
+        description: Current processing status from the joined payment record.
+      - name: paid_at
+        description: Payment confirmation timestamp when present.
+      - name: shipment_id
+        description: Identifier of the joined shipment record; null when no shipment matches.
+      - name: shipped_at
+        description: Timestamp when the joined shipment was dispatched.
+      - name: estimated_delivery_at
+        description: Estimated delivery timestamp for the joined shipment.
+      - name: delivered_at
+        description: Actual delivery timestamp for the joined shipment.
+      - name: delivery_duration
+        description: Fractional elapsed days between shipment and delivery; null when no completed delivery duration is available.
       - name: is_delayed
-        description: >
-          Indica se o pedido entregue ultrapassou a data
-          prevista de entrega.
-
+        description: True when actual delivery is later than the estimate, false otherwise after delivery, and null while undelivered.
+      - name: review_id
+        description: Identifier of the joined review record; null when no review matches.
       - name: rating
-        description: "Nota atribuída pelo cliente ao pedido."
+        description: Rating from the joined review, using the tested 1-to-5 scale.
+      - name: reviewed_at
+        description: Timestamp when the joined review was created.
+      - name: record_hash
+        description: Adapter-specific MD5 hash of the enriched order row used to detect changed records during incremental merges; not a business measure.
+
+  - name: mart_business_daily_summary
+    description: >
+      Adds row-to-row comparisons to fct_daily_sales for business monitoring.
+      Grain: one row per order_date present in fct_daily_sales. LAG compares
+      with the prior available row, which may not be the previous calendar
+      day because dates without orders are absent. Relative changes are
+      decimal ratios; rate changes are percentage-point differences.
+      Comparisons are null when there is no prior row or the relative-change
+      denominator is zero. The current order status drives the source metrics.
+    columns:
+      - name: order_date
+        description: Calendar order date inherited from fct_daily_sales.
+      - name: net_amount
+        description: Non-cancelled daily net item amount inherited from fct_daily_sales; currency is unspecified.
+      - name: valid_orders
+        description: Daily count of non-cancelled orders, including processing orders.
+      - name: avg_order_value
+        description: Daily non-cancelled net_amount divided by valid_orders; not customer-level AOV.
+      - name: cancellation_rate
+        description: Decimal fraction of orders cancelled on the date, from 0 to 1.
+      - name: delay_rate
+        description: Decimal fraction of delivered orders that were late, from 0 to 1.
+      - name: avg_rating
+        description: Mean rating on the date, on the 1-to-5 scale; not additive.
+      - name: previous_net_amount
+        description: net_amount from the prior available order_date row, which is not guaranteed to be the previous calendar day.
+      - name: previous_valid_orders
+        description: valid_orders from the prior available order_date row.
+      - name: previous_avg_order_value
+        description: Daily AOV from the prior available order_date row.
+      - name: previous_cancellation_rate
+        description: Decimal cancellation_rate from the prior available order_date row.
+      - name: previous_delay_rate
+        description: Decimal delay_rate from the prior available order_date row.
+      - name: previous_avg_rating
+        description: avg_rating from the prior available order_date row.
+      - name: net_sales_change_pct
+        description: Relative change (current net_amount - previous_net_amount) / previous_net_amount, represented as a decimal ratio, not a 0-to-100 percentage; null without a prior value or when it is zero.
+      - name: orders_change_pct
+        description: Relative change (current valid_orders - previous_valid_orders) / previous_valid_orders, represented as a decimal ratio; null without a prior value or when it is zero.
+      - name: avg_order_value_change_pct
+        description: Relative change in daily AOV divided by previous daily AOV, represented as a decimal ratio; null without a prior value or when it is zero.
+      - name: cancellation_rate_change_pp
+        description: Difference between current and prior decimal cancellation rates multiplied by 100, measured in percentage points.
+      - name: delay_rate_change_pp
+        description: Difference between current and prior decimal delay rates multiplied by 100, measured in percentage points.
+      - name: avg_rating_change
+        description: Absolute difference between current and prior mean rating, measured in rating-scale points.

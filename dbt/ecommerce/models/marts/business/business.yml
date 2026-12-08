@@ -1,19 +1,20 @@
-
 version: 2
 
 models:
   - name: mart_customer_360
     description: >
-      Visão analítica consolidada por cliente.
-      Uma linha por customer_id, incluindo clientes
-      que ainda não realizaram compras.
-      Inclui todos os clientes da dimensão atual, mas restringe pedidos à
-      customer_reference_date (padrão: data da execução dbt), inclusive.
-      Utiliza o status atual dos pedidos, não reconstrói status históricos.
-      Clientes cadastrados após a referência permanecem na dimensão.
-
+      Customer-level lifecycle and completed-purchase metrics. Grain: one row
+      per current dim_customers customer, including customers with no eligible
+      orders. Orders are limited to order_at dates on or before
+      customer_reference_date (default: dbt run start date), inclusive, but
+      the customer dimension itself is not restricted to that date. All order
+      status fields come from the current fct_orders record; this is not a
+      historical status reconstruction. Completed orders alone contribute to
+      lifetime_revenue, average_order_value, and repeat-purchase timing.
+      Current/reference periods can be incomplete.
     columns:
       - name: customer_id
+        description: Customer business identifier; joins to the current customer dimension.
         data_tests:
           - unique
           - not_null
@@ -21,38 +22,54 @@ models:
               arguments:
                 to: ref('dim_customers')
                 field: customer_id
-
+      - name: birth_date
+        description: Birth date from the current customer dimension, regardless of customer_reference_date.
+      - name: state
+        description: State from the current customer dimension, not a historical as-of-reference attribute.
+      - name: created_at
+        description: Customer registration timestamp from the current customer dimension.
+      - name: registration_date
+        description: Calendar date of the current customer registration timestamp.
       - name: total_orders
+        description: Count of all orders for the customer on or before the reference date, including completed, processing, and cancelled current statuses.
         data_tests:
           - not_null
-
       - name: completed_orders
+        description: Count of eligible orders whose current status is completed; only this count qualifies for completed-purchase metrics.
         data_tests:
           - not_null
-
-      - name: lifetime_revenue
-        data_tests:
-          - not_null
-
-      - name: average_order_value
-        description: >
-          Ticket médio por cliente. Receitas líquidas dos pedidos concluídos
-          divididas pelo número de pedidos concluídos, arredondado para
-          duas casas decimais. Clientes com zero pedidos concluídos têm
-          average_order_value igual a zero.
-
+      - name: cancelled_orders
+        description: Count of eligible orders whose current status is cancelled.
+      - name: processing_orders
+        description: Count of eligible orders whose current status is processing.
       - name: is_repeat_customer
-        description: "True when the customer has at least two completed orders."
+        description: True when completed_orders is at least two; cancelled and processing orders do not count.
         data_tests:
           - not_null
-
+      - name: lifetime_revenue
+        description: Sum of net_amount for eligible orders currently marked completed; zero for customers with no completed orders. Currency is unspecified.
+        data_tests:
+          - not_null
+      - name: average_order_value
+        description: Customer-level AOV = lifetime_revenue / completed_orders, rounded to two decimals; it is not daily sales AOV and is zero when completed_orders is zero. Do not average customer-level AOVs to calculate overall order-level AOV; recalculate as SUM(lifetime_revenue) / NULLIF(SUM(completed_orders), 0).
+      - name: first_purchase_at
+        description: Timestamp of the earliest eligible order currently marked completed; null when the customer has no completed order.
+      - name: second_purchase_at
+        description: Timestamp of the second eligible completed order, ordered by order_at then order_id; null when fewer than two are completed.
+      - name: last_purchase_at
+        description: Timestamp of the latest eligible order currently marked completed; null when none exist.
       - name: days_to_second_purchase
-        description: "Calendar days between the first and second completed purchases; null for customers with fewer than two."
-
+        description: Calendar-day difference between the dates of the first and second completed purchases; null when fewer than two completed orders exist.
       - name: purchase_frequency_per_month
-        description: "Completed orders per 30 calendar days since the first completed purchase through the reference date; null if no eligible purchase."
-
+        description: Completed-order count multiplied by 30 and divided by inclusive calendar days from first completed purchase through customer_reference_date, rounded to two decimals; null without an eligible completed order. This is a fixed-30-day frequency estimate, not a calendar-month count.
+      - name: days_since_last_purchase
+        description: Calendar-day difference from the date of the last eligible completed purchase to customer_reference_date; null when no completed purchase exists.
       - name: customer_segment
+        description: >
+          Rule-based segment using completed_orders and days_since_last_purchase:
+          no_purchase for zero completed orders; new_customer for one and at
+          most 90 days; active_repeat for at least two and at most 90 days;
+          at_risk for remaining customers at most 180 days; otherwise inactive.
         data_tests:
           - not_null
           - accepted_values:
@@ -64,44 +81,67 @@ models:
                   - at_risk
                   - inactive
 
-
-
   - name: mart_customer_cohort_retention
     description: >
-      Retencao mensal por coorte de primeira compra concluida.
-      Uma linha por cohort_month e activity_month, inclusive meses sem recompra.
-      O mes M0 representa 100% dos clientes da coorte.
-      O periodo termina em customer_reference_date (padrao: data da execucao dbt).
-      O mes corrente pode estar incompleto.
+      Monthly retention by the month of each customer's first order currently
+      marked completed. Grain: one row per cohort_month and activity_month,
+      with zero-activity months generated through customer_reference_date
+      (default: dbt run start date). A customer is active at most once per
+      cohort/activity month if they have at least one completed order in that
+      month. M0 is 100%; retention_rate_pct is an unweighted within-cohort
+      percentage, not a decimal ratio or cumulative retention. The reference
+      month may be incomplete. Current order statuses are used, so past cohort
+      membership can change if an order's current status changes. Generated
+      activity months are limited to dim_date's 2022-01-01 through 2030-12-31
+      range; cohorts outside that calendar range may have incomplete periods.
+      When consolidating cohorts at the same month offset, weight retention by
+      cohort_customers: 100 * SUM(active_customers) /
+      NULLIF(SUM(cohort_customers), 0). Do not average cohort percentages
+      without cohort-size weighting or sum cohort_customers across activity
+      months.
     columns:
       - name: cohort_month
+        description: First-purchase calendar month for the customer cohort, based on currently completed orders.
         data_tests:
           - not_null
       - name: activity_month
+        description: Calendar month in which cohort members had completed order activity, or a generated zero-activity month.
         data_tests:
           - not_null
       - name: months_since_first_purchase
+        description: Integer month offset between activity_month and cohort_month; M0 is zero.
         data_tests:
           - not_null
       - name: cohort_customers
+        description: Number of distinct customers whose first currently completed order falls in cohort_month; denominator for the cohort retention percentage.
         data_tests:
           - not_null
       - name: active_customers
+        description: Distinct cohort customers with at least one currently completed order in activity_month; each customer is counted once per month.
         data_tests:
           - not_null
       - name: retention_rate_pct
+        description: 100 * active_customers / cohort_customers, rounded to two decimals and expressed from 0 to 100; null only if the cohort denominator is zero. To consolidate cohorts at the same month offset, use 100 * SUM(active_customers) / NULLIF(SUM(cohort_customers), 0); do not take an unweighted average or sum cohort_customers over activity months.
         data_tests:
           - not_null
 
-
   - name: mart_product_performance
     description: >
-      Mart de performance comercial de produtos.
-      Granularidade de uma linha por product_id,
-      incluindo produtos sem vendas concluídas.
-
+      All-catalog product performance across the full order-item history.
+      Grain: one row per product_id, including products with no completed
+      sales. total_orders counts distinct associated orders across all
+      current statuses; completed_orders and sales/revenue measures include
+      only orders currently marked completed. Amounts are item-based,
+      not payment-based, and have unspecified currency. Units sold, gross
+      revenue, discounts, and net revenue are additive across products.
+      Distinct order counts are non-additive across products, categories, or
+      brands because an order may contain multiple products; recalculate
+      distinct counts from fct_order_items at the requested grouping.
+      Recalculate average_selling_price from summed net_revenue and
+      units_sold, not by averaging product-level values.
     columns:
       - name: product_id
+        description: Product business identifier joining to dim_products.
         data_tests:
           - unique
           - not_null
@@ -109,72 +149,101 @@ models:
               arguments:
                 to: ref('dim_products')
                 field: product_id
-
+      - name: category
+        description: Current catalog category for the product.
+      - name: brand
+        description: Current catalog brand for the product.
+      - name: base_price
+        description: Current catalog base price, not a historical or realized selling price; currency is unspecified.
+      - name: weight_kg
+        description: Current catalog product weight in kilograms.
       - name: total_orders
+        description: Distinct order count associated with the product across all current order statuses. Non-additive across products, categories, or brands; recalculate COUNT(DISTINCT order_id) from fct_order_items for the requested grouping.
         data_tests:
           - not_null
-
       - name: completed_orders
+        description: Distinct associated order count where current order_status is completed. Non-additive across products, categories, or brands; recalculate COUNT(DISTINCT order_id) from fct_order_items with order_status = completed for the requested grouping.
         data_tests:
           - not_null
-
       - name: units_sold
+        description: Sum of line quantity for orders currently marked completed; units across non-completed statuses are excluded. Additive across products.
         data_tests:
           - not_null
-
       - name: gross_revenue
+        description: Sum of pre-discount item gross_amount for completed orders only; item-based, additive across products, and currency unspecified.
         data_tests:
           - not_null
-
       - name: discount_amount
+        description: Sum of item discount_amount for completed orders only; additive across products and currency unspecified.
         data_tests:
           - not_null
-
       - name: net_revenue
+        description: Sum of post-discount item net_amount for completed orders only; additive across products, not payment totals, and currency unspecified.
         data_tests:
           - not_null
-
       - name: average_selling_price
+        description: >
+          Completed-order net_revenue / units_sold, rounded to two decimals;
+          zero when units_sold is zero. Non-additive: recalculate from
+          SUM(net_revenue) / NULLIF(SUM(units_sold), 0) when aggregating.
         data_tests:
           - not_null
-
-
-
+      - name: first_sale_at
+        description: Earliest order_at among orders currently marked completed for the product; null when there are none.
+      - name: last_sale_at
+        description: Latest order_at among orders currently marked completed for the product; null when there are none.
 
   - name: mart_logistics_performance
     description: >
-      Indicadores logísticos mensais por modalidade
-      de frete, com base no mês de expedição.
-
+      Monthly shipment performance grouped by shipping_type and the month of
+      shipped_at. Grain: one row per shipment_month and shipping_type.
+      Includes shipments joined to orders whose current status is not
+      cancelled, with non-null shipped_at on or before logistics_reference_date
+      (default: dbt run start date), inclusive. The reference month can be
+      incomplete. Late/on-time rates use delivered shipments as denominator;
+      pending shipments are not deliveries. Rates are percentages from 0 to
+      100, while duration measures are fractional days rounded to two decimals.
+      logistics_reference_date limits shipped_at, but does not reconstruct
+      historical delivery status: delivery timestamps may be later than the
+      reference date, and the model uses current shipment and order records.
     columns:
       - name: shipment_month
+        description: First calendar date of the shipment month, derived from shipped_at.
         data_tests:
           - not_null
-
       - name: shipping_type
+        description: Shipping type from the associated current order.
         data_tests:
           - not_null
-
       - name: total_shipments
+        description: Count of included shipment rows with shipped_at present, including delivered and pending shipments.
         data_tests:
           - not_null
-
       - name: delivered_shipments
+        description: Count of included shipments with delivered_at present.
         data_tests:
           - not_null
-
       - name: pending_shipments
+        description: Count of included shipments with delivered_at null; this includes both not-yet-due and overdue shipments.
         data_tests:
           - not_null
-
       - name: late_deliveries
+        description: Count of delivered shipments whose delivered_at is later than estimated_delivery_at.
         data_tests:
           - not_null
-
       - name: on_time_deliveries
+        description: Count of delivered shipments whose delivered_at is not later than estimated_delivery_at.
         data_tests:
           - not_null
-
       - name: overdue_pending_shipments
+        description: Count of pending shipments whose estimated_delivery_at is before the day after logistics_reference_date; overdue status is evaluated as of the reference date.
         data_tests:
           - not_null
+      - name: average_delivery_days
+        description: Arithmetic mean of elapsed fractional days from shipped_at to delivered_at among delivered shipments, rounded to two decimals; not additive.
+      - name: average_delay_days
+        description: Arithmetic mean of elapsed fractional days beyond estimated_delivery_at among late deliveries, rounded to two decimals; not additive.
+      - name: on_time_delivery_rate
+        description: 100 * on_time_deliveries / delivered_shipments, rounded to two decimals and expressed from 0 to 100; null when no shipments were delivered.
+      - name: late_delivery_rate
+        description: 100 * late_deliveries / delivered_shipments, rounded to two decimals and expressed from 0 to 100; null when no shipments were delivered.
