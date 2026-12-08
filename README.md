@@ -2,6 +2,8 @@
 
 [![Python Tests](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/actions/workflows/pytest.yml/badge.svg)](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/actions/workflows/pytest.yml)
 
+[![dbt CI](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/actions/workflows/dbt-ci.yml/badge.svg)](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/actions/workflows/dbt-ci.yml) [![dbt Docs](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/actions/workflows/dbt-docs.yml/badge.svg)](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/actions/workflows/dbt-docs.yml)
+
 > An end-to-end platform combining Data Engineering, Analytics Engineering and local Generative AI using synthetic e-commerce data.
 
 ## Overview
@@ -52,7 +54,7 @@ flowchart TD
 | Infrastructure | Docker, Docker Compose |
 | Business Intelligence | Streamlit |
 | Local AI | Ollama, Qwen3 8B, JSON Schema |
-| Tests and delivery | pytest, GitHub Actions, Git |
+| Tests and delivery | pytest, GitHub Actions, Git, GitHub Pages, Azure Static Web Apps |
 
 ## Quick Start
 
@@ -109,6 +111,15 @@ V2 adds dimensional models, customer behavior, product and logistics marts, repe
 A lightweight Streamlit dashboard consumes the dbt analytical marts. See [dashboard setup](dashboard/README.md).
 
 ## Documentation
+
+### Live analytics documentation
+
+- [GitHub Pages — dbt Docs](https://leonarmster.github.io/Projeto_Ecommerce_Intelligence/)
+- [Azure Static Web Apps — dbt Docs](https://black-plant-02ac5790f.8.azurestaticapps.net)
+
+Explore lineage, model grains, business definitions, column descriptions, snapshots, data tests and the Streamlit dashboard exposure. The isolated PostgreSQL CI build contains 24 models, 2 snapshots and 206 data tests; the local physical documentation audit covered all 316 columns across 33 relations. Both sites are published from the same validated synthetic-data artifacts after pushes to `main`. See [publication architecture](docs/dbt.md#automated-documentation-publication).
+
+### Technical guides
 
 - [Setup and local execution](docs/setup.md)
 - [Synthetic data, bootstrap and incremental ingestion](docs/ingestion.md)
