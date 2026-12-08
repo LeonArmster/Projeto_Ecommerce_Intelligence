@@ -1,0 +1,160 @@
+name: dbt Docs
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build-docs:
+    name: Build dbt documentation
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: ecommerce_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d ecommerce_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ci_user
+      POSTGRES_PASSWORD: ci_password
+      POSTGRES_DB: ecommerce_test
+      PYTHON_DOTENV_DISABLED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --locked --no-dev
+
+      - name: Generate deterministic CI dataset
+        run: uv run --no-sync python -m ecommerce_intelligence.generator.generate_ci
+
+      - name: Bootstrap isolated RAW database
+        run: uv run --no-sync python -m ecommerce_intelligence.load.load_ci_raw
+
+      - name: Build models and run data tests
+        run: >-
+          uv run --no-sync dbt build
+          --project-dir dbt/ecommerce
+          --profiles-dir .github/dbt-ci
+          --target ci
+          --target-path target/docs
+          --vars '{"customer_reference_date": "2025-12-31", "logistics_reference_date": "2025-12-31"}'
+
+      - name: Generate dbt documentation
+        run: >-
+          uv run --no-sync dbt docs generate
+          --project-dir dbt/ecommerce
+          --profiles-dir .github/dbt-ci
+          --target ci
+          --target-path target/docs
+          --vars '{"customer_reference_date": "2025-12-31", "logistics_reference_date": "2025-12-31"}'
+
+      - name: Review artifacts and prepare Pages directory
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          import shutil
+          import sys
+          from pathlib import Path
+
+          artifact_dir = Path("dbt/ecommerce/target/docs")
+          publish_dir = Path(os.environ["RUNNER_TEMP"]) / "dbt-docs-site"
+          filenames = ("index.html", "manifest.json", "catalog.json")
+          files = [artifact_dir / name for name in filenames]
+
+          for path in files:
+              if not path.is_file() or path.stat().st_size == 0:
+                  raise SystemExit(f"Required dbt docs artifact is missing or empty: {path.name}")
+
+          patterns = (
+              ("private-key marker", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
+              ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")),
+              ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+              ("credential-bearing PostgreSQL URL", re.compile(r"(?i)\bpostgres(?:ql)?://[^/\s:@]+:[^@/\s]+@")),
+          )
+          findings = []
+          for path in files:
+              content = path.read_text(encoding="utf-8")
+              for label, pattern in patterns:
+                  if pattern.search(content):
+                      findings.append((path.name, label))
+
+          if findings:
+              labels = ", ".join(f"{name}: {label}" for name, label in findings)
+              print(f"Sensitive-content review failed: {labels}", file=sys.stderr)
+              raise SystemExit(1)
+
+          publish_dir.mkdir(parents=True)
+          for path in files:
+              shutil.copy2(path, publish_dir / path.name)
+
+          published = sorted(path.name for path in publish_dir.iterdir())
+          if published != sorted(filenames):
+              raise SystemExit(f"Unexpected publishing directory contents: {published}")
+          for name in filenames:
+              if (publish_dir / name).stat().st_size == 0:
+                  raise SystemExit(f"Publishing artifact is empty: {name}")
+
+          print("Sensitive-content review passed; publishing only the three required dbt docs artifacts.")
+          PY
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/dbt-docs-site
+
+  deploy-docs:
+    name: Deploy dbt documentation
+    if: github.ref == 'refs/heads/main'
+    needs: build-docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
