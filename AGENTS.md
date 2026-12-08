@@ -63,3 +63,9 @@ This file documents conventions for contributors and coding assistants. Keep cha
 ## Pragmatic engineering
 
 Prefer the smallest reliable solution. Add safeguards for material regressions and record lessons in `docs/agent-lessons.md`. Keep CI local to synthetic PostgreSQL data unless cloud validation is explicitly required. Do not introduce infrastructure or processes solely for completeness.
+
+## Current milestone — V4 AI Analyst
+
+Essential engineering quality and dual-target dbt documentation publication are complete. Preserve the existing Python and dbt PR checks and the single-build documentation workflow. Public docs are linked in README and `docs/dbt.md`; never publish local or corporate artifacts.
+
+V4 extends the existing Business Brief with controlled analytical investigation. Start with Ollama and the existing provider abstraction; keep agent logic independent of provider-specific REST contracts. Use documented model grains and metric semantics, allowlisted read-only query tools, restricted database credentials, execution limits, evidence-grounded responses and evaluation. Do not introduce external model services, corporate integrations or paid dependencies without explicit approval. Preserve existing Business Brief behavior and avoid speculative infrastructure.

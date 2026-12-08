@@ -202,3 +202,30 @@ This introduces Slowly Changing Dimension concepts and allows historical analysi
 ## V2 Customer Analytics
 
 `mart_customer_360` has one row per current customer. Repeat customers have at least two completed orders; days to second purchase measures calendar days between the first two completed purchases; monthly frequency is completed orders per 30 days of inclusive exposure since first purchase. `mart_customer_cohort_retention` has one row per first-purchase month and activity month, including zero-activity months. M0 is 100%; monthly retention is active customers divided by cohort size, not cumulative retention. Aggregate retention is weighted by eligible cohort size. Both models exclude orders after `customer_reference_date` (default dbt invocation date). Current order statuses and customer dimension are retained, so this is not a historical snapshot. The current month may be incomplete. Streamlit excludes the current calendar month from retention and uses non-cancelled net sales from `fct_daily_sales`.
+
+## Automated documentation publication
+
+- [GitHub Pages — dbt Docs](https://leonarmster.github.io/Projeto_Ecommerce_Intelligence/)
+- [Azure Static Web Apps — dbt Docs](https://black-plant-02ac5790f.8.azurestaticapps.net)
+
+The documentation includes 24 models, seven sources, two snapshots, 206 data tests and the Streamlit exposure. A local manifest/catalog audit found 316/316 physical columns documented across 33 relations, with no missing catalog entries. This is an observed audit, not a permanent coverage gate.
+
+The [dbt Docs workflow](../.github/workflows/dbt-docs.yml) implements Build Once, Deploy Many:
+
+```mermaid
+flowchart TD
+    A[Push to main or manual main run] --> B[Isolated PostgreSQL 17 and synthetic data]
+    B --> C[dbt build and data tests]
+    C --> D[dbt docs generate]
+    D --> E[Validate and allowlist three files]
+    E --> F[GitHub Pages artifact]
+    E --> G[Azure documentation artifact]
+    F --> H[GitHub Pages]
+    G --> I[Azure Static Web Apps]
+```
+
+Only `index.html`, `manifest.json` and `catalog.json` are published. The two deployment jobs depend on the same build, not on each other. Azure downloads the one-day intermediate artifact and skips application and API builds. The CI target uses fixed reference dates and no local or cloud warehouse credentials. The artifacts describe synthetic data and include compiled SQL and metadata; the credential-pattern check is not a comprehensive sensitive-data scanner. Never publish corporate artifacts through this public workflow.
+
+GitHub Pages uses deployment-scoped Pages and OIDC permissions. Azure uses the repository secret `AZURE_STATIC_WEB_APPS_API_TOKEN`; the deployment job has no GitHub token permissions. Both deployments are restricted to `main`.
+
+[Successful three-job deployment](https://github.com/LeonArmster/Projeto_Ecommerce_Intelligence/actions/runs/47962493646).
