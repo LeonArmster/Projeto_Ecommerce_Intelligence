@@ -1,0 +1,52 @@
+version: 2
+
+snapshots:
+  - name: snapshot_customers
+    description: >
+      dbt check-strategy snapshot of raw customer records. Grain: one row per
+      captured customer version, with customer_id as the business key.
+      New versions are created when birth_date or state changes; changes to
+      created_at alone are not tracked. Snapshot history is observed when
+      dbt snapshot runs, not continuously. Hard deletes are configured to
+      invalidate the current version.
+    columns:
+      - name: customer_id
+        description: Customer business key shared by all captured versions.
+      - name: birth_date
+        description: Customer birth date captured in this version and included in check_cols.
+      - name: state
+        description: Customer state captured in this version and included in check_cols.
+      - name: created_at
+        description: Customer registration timestamp carried into each captured version but not included in check_cols.
+      - name: dbt_scd_id
+        description: dbt-generated identifier for a specific historical version.
+      - name: dbt_updated_at
+        description: dbt-generated timestamp associated with the version update.
+      - name: dbt_valid_from
+        description: dbt-generated start timestamp for the version's validity interval.
+      - name: dbt_valid_to
+        description: dbt-generated end timestamp for the version's validity interval; null for an open current version.
+
+  - name: snapshot_orders_status
+    description: >
+      dbt check-strategy snapshot of staged order headers. Grain: one row
+      per captured order version, keyed by order_id. A new version is
+      detected when order_status or shipping_type changes. Changes are
+      observed at snapshot execution times; no explicit hard-delete
+      invalidation option is configured. Downstream current-state facts do
+      not automatically use this history.
+    columns:
+      - name: order_id
+        description: Order business key shared by all captured status versions.
+      - name: order_status
+        description: Order status captured for this version and included in check_cols.
+      - name: shipping_type
+        description: Shipping type captured for this version and included in check_cols.
+      - name: dbt_scd_id
+        description: dbt-generated identifier for a specific historical version.
+      - name: dbt_updated_at
+        description: dbt-generated timestamp associated with the version update.
+      - name: dbt_valid_from
+        description: dbt-generated start timestamp for the version's validity interval.
+      - name: dbt_valid_to
+        description: dbt-generated end timestamp for the version's validity interval; null for an open current version.

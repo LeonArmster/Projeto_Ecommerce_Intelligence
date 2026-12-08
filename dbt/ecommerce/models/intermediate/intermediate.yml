@@ -1,99 +1,79 @@
 version: 2
 
 models:
-  # ============================================================
-  # Order items enriquecido
-  # ============================================================
   - name: int_order_items_enriched
     description: >
-      Itens de pedidos enriquecidos com informações de produto
-      e métricas monetárias. Mantém uma linha por item de pedido.
-
+      Enriches each staged order line with catalog category, brand, and
+      weight, and calculates gross, discount, and net line amounts. Grain:
+      one row per order_item_id. The model includes lines for every order
+      status; amounts are not payment totals and currency is not identified.
     columns:
-
       - name: order_item_id
-        description: "Identificador único do item de pedido."
+        description: Stable identifier for an order line.
         data_tests:
           - not_null
           - unique
-
       - name: order_id
-        description: "Identificador do pedido."
+        description: Identifier of the order containing the line.
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('stg_orders')
                 field: order_id
-
       - name: product_id
-        description: "Identificador do produto."
+        description: Identifier of the catalog product joined to the order line.
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('stg_products')
                 field: product_id
-
       - name: category
-        description: "Categoria do produto."
+        description: Product category from the matched catalog record.
         data_tests:
           - not_null
-
       - name: brand
-        description: "Marca do produto."
+        description: Product brand from the matched catalog record.
         data_tests:
           - not_null
-
       - name: weight_kg
-        description: "Peso unitário do produto em quilogramas."
+        description: Catalog weight per product unit in kilograms.
         data_tests:
           - not_null
-
       - name: quantity
-        description: "Quantidade adquirida do produto."
+        description: Number of units on the order line.
         data_tests:
           - not_null
-
       - name: unit_price
-        description: "Preço unitário praticado na compra."
+        description: Unit price charged on the line; currency is not identified.
         data_tests:
           - not_null
-
       - name: discount_pct
-        description: "Percentual de desconto aplicado ao item."
+        description: Discount fraction applied to the pre-discount line amount, not a 0-to-100 percentage value.
         data_tests:
           - not_null
-
       - name: gross_amount
-        description: "Valor bruto do item antes do desconto."
+        description: Pre-discount line amount, calculated as quantity multiplied by unit_price.
         data_tests:
           - not_null
-
       - name: discount_amount
-        description: "Valor monetário concedido em desconto."
+        description: Discount value for the line, calculated as quantity multiplied by unit_price and discount_pct.
         data_tests:
           - not_null
-
       - name: net_amount
-        description: "Valor líquido do item após o desconto."
+        description: Post-discount line amount, calculated as quantity multiplied by unit_price and (1 - discount_pct).
         data_tests:
           - not_null
 
-
-
-  # ============================================================
-  # Order items agregado por pedido
-  # ============================================================
   - name: int_order_items_aggregated
     description: >
-      Métricas dos itens agregadas no nível do pedido.
-      Mantém exatamente uma linha por order_id.
-
+      Rolls enriched order lines up to the order level for joins that need
+      one row per order_id. Includes line and amount totals without filtering
+      by order status; monetary currency is not specified.
     columns:
-
       - name: order_id
-        description: "Identificador único do pedido."
+        description: Unique order identifier for the aggregated line metrics.
         data_tests:
           - not_null
           - unique
@@ -101,62 +81,49 @@ models:
               arguments:
                 to: ref('stg_orders')
                 field: order_id
-
       - name: item_count
-        description: "Quantidade de linhas de itens existentes no pedido."
+        description: Number of order-line rows associated with the order; not the number of units.
         data_tests:
           - not_null
-
       - name: distinct_products
-        description: "Quantidade de produtos distintos existentes no pedido."
+        description: Count of distinct product_id values among the order lines.
         data_tests:
           - not_null
-
       - name: total_quantity
-        description: "Quantidade total de unidades adquiridas no pedido."
+        description: Sum of quantity across all order lines in the order, in product units.
         data_tests:
           - not_null
-
       - name: gross_amount
-        description: "Valor bruto total do pedido antes dos descontos."
+        description: Sum of line gross_amount before discounts.
         data_tests:
           - not_null
-
       - name: discount_amount
-        description: "Valor total de descontos concedidos no pedido."
+        description: Sum of line discount_amount.
         data_tests:
           - not_null
-
       - name: net_amount
-        description: "Valor líquido total dos itens do pedido."
+        description: Sum of line net_amount after discounts.
         data_tests:
           - not_null
-
       - name: total_weight_kg
-        description: "Peso total dos produtos do pedido em quilogramas."
+        description: Sum of product weight_kg multiplied by quantity across order lines, in kilograms.
         data_tests:
           - not_null
 
-
-
-  # ============================================================
-  # Logística de entrega
-  # ============================================================
   - name: int_shipments_enriched
     description: >
-      Informações logísticas enriquecidas com métricas
-      derivadas do processo de entrega.
-
+      Adds elapsed delivery duration and a delivery delay flag to shipment
+      records. Grain: one row per shipment_id. Delay is unknown (null) until
+      delivered_at is present; elapsed duration uses timestamp differences
+      in days and may be fractional.
     columns:
-
       - name: shipment_id
-        description: "Identificador único do envio."
+        description: Identifier of the shipment record.
         data_tests:
           - not_null
           - unique
-
       - name: order_id
-        description: "Identificador do pedido associado ao envio."
+        description: Identifier of the associated order; this model tests one shipment row per order.
         data_tests:
           - not_null
           - unique
@@ -164,145 +131,125 @@ models:
               arguments:
                 to: ref('stg_orders')
                 field: order_id
-
       - name: shipped_at
-        description: "Data e hora de despacho do pedido."
-
-
+        description: Timestamp when the shipment was dispatched.
       - name: estimated_delivery_at
-        description: "Data e hora previstas para a entrega."
-
-
+        description: Estimated delivery timestamp.
       - name: delivered_at
-        description: "Data e hora efetivas da entrega."
-
+        description: Actual delivery timestamp; null when no delivery timestamp is recorded.
       - name: delivery_duration
-        description: >
-          Intervalo entre o despacho e a entrega efetiva
-          do pedido.
-
+        description: Elapsed fractional days from shipped_at to delivered_at; null when either timestamp is null.
       - name: is_delayed
-        description: >
-          Indica se o pedido foi entregue após a data
-          estimada. Permanece nulo enquanto não houver
-          entrega efetiva.
+        description: True when delivered_at is later than estimated_delivery_at, false otherwise after delivery, and null while undelivered.
 
-
-
-  # ============================================================
-  # Centralizador de pedidos
-  # ============================================================
   - name: int_orders_enriched
     description: >
-      Entidade analítica central de pedidos, enriquecida com
-      informações de cliente, itens, pagamento, logística e
-      avaliação. Mantém exatamente uma linha por pedido.
-
+      Combines current order attributes with customer attributes, order-level
+      item totals, payment, shipment, and review data. Intended grain: one row
+      per order_id. Item totals are pre-aggregated, but payment and review
+      joins are not deduplicated; multiple matches can fan out an order.
+      Order status is the current staged status, not point-in-time history.
     columns:
-
       - name: order_id
-        description: "Identificador único do pedido."
+        description: Identifier of the order.
         data_tests:
           - not_null
           - unique
-
       - name: customer_id
-        description: "Identificador do cliente responsável pelo pedido."
+        description: Identifier of the customer who placed the order.
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('stg_customers')
                 field: customer_id
-
       - name: order_at
-        description: "Data e hora de realização do pedido."
+        description: Timestamp when the order was placed.
         data_tests:
           - not_null
-
       - name: order_status
-        description: "Status do pedido."
+        description: Current order status from staging; no snapshot status as of order_at is joined.
         data_tests:
           - not_null
-
       - name: shipping_type
-        description: "Modalidade de entrega do pedido."
+        description: Shipping type selected for the order.
         data_tests:
           - not_null
-
       - name: customer_state
-        description: "UF associada ao cliente."
-
+        description: Customer state from the current staged customer record; not a historical customer attribute.
       - name: customer_birth_date
-        description: "Data de nascimento do cliente."
-
+        description: Birth date from the current staged customer record.
       - name: customer_created_at
-        description: "Data e hora de criação do cadastro do cliente."
-
+        description: Customer registration timestamp from the current staged customer record.
       - name: item_count
-        description: "Quantidade de linhas de itens do pedido."
-
+        description: Number of order lines, not units; null when no aggregated order lines match.
       - name: distinct_products
-        description: "Quantidade de produtos distintos no pedido."
-
+        description: Number of distinct products among the order lines; null when no aggregated order lines match.
       - name: total_quantity
-        description: "Quantidade total de unidades adquiridas."
-
+        description: Total units across order lines; null when no aggregated order lines match.
       - name: gross_amount
-        description: "Valor bruto dos itens antes dos descontos."
-
+        description: Sum of pre-discount order-line amounts; currency is not specified.
       - name: discount_amount
-        description: "Valor total concedido em descontos."
-
+        description: Sum of order-line discount values; currency is not specified.
       - name: net_amount
-        description: "Valor líquido dos itens após os descontos."
-
+        description: Sum of post-discount order-line amounts; currency is not specified and this is not payment_amount.
       - name: total_weight_kg
-        description: "Peso total dos produtos do pedido."
-
+        description: Total product weight across the order lines, in kilograms.
       - name: payment_id
-        description: "Identificador do pagamento."
-
+        description: Identifier of the joined payment record; null when no payment matches.
       - name: payment_method
-        description: "Meio de pagamento utilizado."
-
+        description: Payment method from the joined payment record.
       - name: payment_amount
-        description: "Valor registrado no pagamento."
-
+        description: Amount recorded for the joined payment; it is not used to calculate item net_amount and currency is unspecified.
       - name: installments
-        description: "Quantidade de parcelas."
-
+        description: Installment count recorded for the joined payment.
       - name: payment_status
-        description: "Status do pagamento."
-
+        description: Current processing status recorded for the joined payment.
       - name: paid_at
-        description: "Data e hora de confirmação do pagamento."
-
+        description: Payment confirmation timestamp when present.
       - name: shipment_id
-        description: "Identificador do envio."
-
+        description: Identifier of the joined shipment record; null when no shipment matches.
       - name: shipped_at
-        description: "Data e hora de despacho."
-
+        description: Timestamp when the joined shipment was dispatched.
       - name: estimated_delivery_at
-        description: "Data e hora previstas para entrega."
-
+        description: Estimated delivery timestamp for the joined shipment.
       - name: delivered_at
-        description: "Data e hora efetivas da entrega."
-
+        description: Actual delivery timestamp for the joined shipment.
       - name: delivery_duration
-        description: "Intervalo entre despacho e entrega."
-
+        description: Fractional elapsed days from shipment to delivery; null when the shipment is not delivered.
       - name: is_delayed
-        description: >
-          Indica se a entrega ocorreu após a previsão.
-          Permanece nulo quando ainda não existe entrega efetiva.
-
+        description: Delivery comparison flag from int_shipments_enriched; null while undelivered.
       - name: review_id
-        description: "Identificador da avaliação."
-
+        description: Identifier of the joined review record; null when no review matches.
       - name: rating
-        description: "Nota atribuída pelo cliente, de 1 a 5."
-
+        description: Customer rating from the joined review, on the tested 1-to-5 scale.
       - name: reviewed_at
-        description: "Data e hora da avaliação."
+        description: Timestamp when the joined review was created.
+
+  - name: int_orders_customer_history
+    description: >
+      Attaches the customer-history version valid at each order_at timestamp
+      using half-open validity intervals [valid_from, valid_to). Grain:
+      one row per order_id when customer history contains no overlapping
+      matching versions. Orders with no matching version are retained with
+      null history attributes. Order status remains the current fct_orders
+      status and is not reconstructed historically.
+    columns:
+      - name: order_id
+        description: Identifier of the order being matched to customer history.
+      - name: customer_id
+        description: Customer business identifier on the current order record.
+      - name: order_at
+        description: Order timestamp used to select the effective customer-history interval.
+      - name: order_status
+        description: Current order status from fct_orders; not the status at order_at.
+      - name: customer_version_key
+        description: Surrogate key of the matching SCD Type 2 customer version; null when no interval matches.
+      - name: historical_state
+        description: Customer state from the version valid at order_at; null when no history version matches.
+      - name: customer_valid_from
+        description: Inclusive start timestamp of the matched customer version.
+      - name: customer_valid_to
+        description: Exclusive end timestamp of the matched customer version; null for an open current version.
+      - name: has_historical_match
+        description: True when a customer-history version matched the order timestamp, otherwise false.

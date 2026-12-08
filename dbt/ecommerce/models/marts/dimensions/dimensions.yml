@@ -1,16 +1,15 @@
-
 version: 2
 
 models:
   - name: dim_customers
     description: >
-      Dimensão analítica de clientes.
-      Mantém uma linha por customer_id e fornece
-      atributos cadastrais e de calendário.
-
+      Current customer dimension with registration calendar attributes.
+      Grain: one row per customer_id from stg_customers. Attributes describe
+      the current staged record; historical customer versions are in
+      dim_customers_history.
     columns:
       - name: customer_id
-        description: "Chave natural e identificador único do cliente."
+        description: Natural business key identifying the customer.
         data_tests:
           - unique
           - not_null
@@ -18,144 +17,144 @@ models:
               arguments:
                 to: ref('stg_customers')
                 field: customer_id
-
       - name: birth_date
-        description: "Data de nascimento do cliente."
+        description: Customer date of birth from the current staged record.
         data_tests:
           - not_null
-
       - name: state
-        description: "UF associada ao cliente."
+        description: State from the current staged record; no geographic coding convention is established here.
         data_tests:
           - not_null
-
       - name: created_at
-        description: "Timestamp de criação do cadastro."
+        description: Timestamp when the current customer registration record was created.
         data_tests:
           - not_null
-
       - name: registration_date
-        description: "Data de criação do cadastro."
+        description: Calendar date derived by casting created_at to date.
         data_tests:
           - not_null
-
       - name: registration_year
-        description: "Ano de criação do cadastro."
+        description: Calendar year extracted from created_at.
         data_tests:
           - not_null
-
       - name: registration_month
-        description: "Mês de criação do cadastro."
+        description: Calendar month number from created_at, from 1 through 12.
         data_tests:
           - not_null
-
-
-
 
   - name: dim_products
     description: >
-      Dimensão analítica de produtos.
-      Mantém uma linha por product_id e disponibiliza
-      atributos cadastrais do catálogo.
-
+      Current catalog dimension for product joins. Grain: one row per
+      product_id. Catalog attributes are not historized in this model.
     columns:
       - name: product_id
-        description: "Chave natural do produto."
+        description: Natural business key identifying the catalog product.
         data_tests:
           - unique
           - not_null
-
       - name: category
-        description: "Categoria comercial do produto."
+        description: Current product category from the staged catalog.
         data_tests:
           - not_null
-
       - name: brand
-        description: "Marca do produto."
+        description: Current product brand from the staged catalog.
         data_tests:
           - not_null
-
       - name: base_price
-        description: "Preço base cadastrado do produto."
+        description: Current catalog base price, not a realized transaction price; currency is unspecified.
         data_tests:
           - not_null
-
       - name: weight_kg
-        description: "Peso do produto em quilogramas."
+        description: Current product weight in kilograms.
         data_tests:
           - not_null
-
-
 
   - name: dim_date
     description: >
-      Dimensão calendário com uma linha por data.
-      Centraliza atributos temporais para análises
-      de vendas, pagamentos e logística.
-
+      Static calendar dimension with one row per date from 2022-01-01
+      through 2030-12-31, inclusive. Use date_key for YYYYMMDD joins and
+      full_date for date filtering. ISO week and ISO year attributes follow
+      ISO calendar semantics; this dimension is generated independently of
+      observed transactions.
     columns:
       - name: date_key
-        description: "Chave de calendário no formato YYYYMMDD."
+        description: Integer calendar key in YYYYMMDD format.
         data_tests:
           - unique
           - not_null
-
       - name: full_date
-        description: "Data calendário."
+        description: Calendar date represented by the row.
         data_tests:
           - unique
           - not_null
-
       - name: year
+        description: Gregorian calendar year of full_date.
         data_tests:
           - not_null
-
+      - name: quarter
+        description: Gregorian calendar quarter number, from 1 through 4.
       - name: month
+        description: Gregorian calendar month number, from 1 through 12.
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-
+      - name: month_name
+        description: Month name rendered by the database adapter; language/locale follows the adapter environment.
+      - name: day_of_month
+        description: Day number within the Gregorian month, from 1 through 31.
       - name: day_of_week_iso
+        description: ISO weekday number, Monday=1 through Sunday=7.
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: [1, 2, 3, 4, 5, 6, 7]
-
+      - name: week_of_year_iso
+        description: ISO week number for full_date; boundary dates may belong to a different ISO year.
+      - name: iso_year
+        description: ISO week-based year for full_date, which can differ from Gregorian year near year boundaries.
       - name: is_weekend
+        description: True for ISO Saturday and Sunday; false for Monday through Friday.
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: [true, false]
 
-
-
   - name: dim_customers_history
     description: >
-      Dimensão histórica de clientes utilizando SCD Type 2.
-      Preserva versões cadastrais capturadas pelo snapshot.
-
+      Customer SCD Type 2 dimension projected from snapshot_customers.
+      Grain: one row per captured customer version, keyed by
+      customer_version_key. The source snapshot detects changes only to
+      birth_date and state; created_at is carried as an attribute but does
+      not itself trigger a new version. valid_from is inclusive and valid_to
+      is exclusive for the as-of join in int_orders_customer_history.
+      Current versions have null valid_to.
     columns:
       - name: customer_version_key
-        description: Identificador único da versão histórica.
+        description: dbt snapshot scd identifier for this customer version.
         data_tests:
           - unique
           - not_null
-
       - name: customer_id
-        description: Identificador de negócio do cliente.
+        description: Customer business key shared by all historical versions.
         data_tests:
           - not_null
-
+      - name: birth_date
+        description: Birth date captured on this version; changes to this field are tracked by the snapshot.
+      - name: state
+        description: State captured on this version; changes to this field are tracked by the snapshot.
+      - name: created_at
+        description: Registration timestamp carried from the source snapshot; a change to this field alone is not tracked.
       - name: valid_from
-        description: Início de validade da versão.
+        description: Inclusive timestamp from which this version is valid, copied from dbt_valid_from.
         data_tests:
           - not_null
-
+      - name: valid_to
+        description: Exclusive timestamp when this version ceases to be valid, copied from dbt_valid_to; null for an open current version.
       - name: is_current
-        description: Indica se a versão está vigente.
+        description: True when valid_to is null; false for a closed historical version.
         data_tests:
           - not_null

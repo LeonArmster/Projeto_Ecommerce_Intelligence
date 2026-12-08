@@ -1,108 +1,82 @@
 version: 2
 
 models:
-
-  # ============================================================
-  # CUSTOMERS
-  # ============================================================
   - name: stg_customers
     description: >
-      Cadastro de clientes padronizado a partir da camada raw.
-      Mantém uma linha por cliente.
-
+      Standardizes the raw customer registration fields without filtering
+      customers. Grain: one row per customer_id. No customer status or
+      point-in-time logic is applied in this model.
     columns:
-
       - name: customer_id
-        description: "Identificador único do cliente."
+        description: Stable customer identifier carried from RAW and used for customer joins.
         data_tests:
           - not_null
           - unique
-
       - name: birth_date
-        description: "Data de nascimento do cliente."
+        description: Customer date of birth as supplied by the source.
         data_tests:
           - not_null
-
       - name: state
-        description: "UF associada ao cliente."
+        description: State associated with the customer registration; no geographic coding system is imposed here.
         data_tests:
           - not_null
-
       - name: created_at
-        description: "Data e hora de criação do cadastro do cliente."
+        description: Timestamp when the customer registration was created.
         data_tests:
           - not_null
 
-
-  # ============================================================
-  # PRODUCTS
-  # ============================================================
   - name: stg_products
     description: >
-      Catálogo de produtos padronizado a partir da camada raw.
-      Mantém uma linha por produto.
-
+      Standardizes catalog attributes without restricting the product
+      population. Grain: one row per product_id.
     columns:
-
       - name: product_id
-        description: "Identificador único do produto."
+        description: Stable catalog identifier for the product.
         data_tests:
           - not_null
           - unique
-
       - name: category
-        description: "Categoria comercial do produto."
+        description: Product category as recorded in the catalog.
         data_tests:
           - not_null
-
       - name: brand
-        description: "Marca do produto."
+        description: Product brand as recorded in the catalog.
         data_tests:
           - not_null
-
       - name: base_price
-        description: "Preço base cadastrado para o produto."
+        description: Catalog base price, cast to decimal(18,2); the currency is not specified in the model.
         data_tests:
           - not_null
-
       - name: weight_kg
-        description: "Peso do produto em quilogramas."
+        description: Product weight in kilograms, cast to decimal(18,4).
         data_tests:
           - not_null
 
-
-  # ============================================================
-  # ORDERS
-  # ============================================================
   - name: stg_orders
     description: >
-      Pedidos realizados pelos clientes, padronizados a partir
-      da camada raw. Mantém uma linha por pedido.
-
+      Renames the raw order date to order_at and carries current order
+      attributes without status-history reconstruction. Grain: one row per
+      order_id.
     columns:
-
       - name: order_id
-        description: "Identificador único do pedido."
+        description: Stable identifier for an order.
         data_tests:
           - not_null
           - unique
-
       - name: customer_id
-        description: "Identificador do cliente responsável pelo pedido."
+        description: Identifier of the customer who placed the order.
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('stg_customers')
                 field: customer_id
-
       - name: order_at
-        description: "Data e hora de realização do pedido."
+        description: Source order_date timestamp, renamed without date truncation.
         data_tests:
           - not_null
-
       - name: order_status
-        description: "Status atual do pedido."
+        description: Current order status; accepted values are completed, processing, and cancelled.
         data_tests:
           - not_null
           - accepted_values:
@@ -111,9 +85,8 @@ models:
                   - completed
                   - processing
                   - cancelled
-
       - name: shipping_type
-        description: "Modalidade de entrega selecionada para o pedido."
+        description: Shipping type selected for the order; accepted values are economy, standard, and express.
         data_tests:
           - not_null
           - accepted_values:
@@ -123,171 +96,129 @@ models:
                   - standard
                   - express
 
-
-  # ============================================================
-  # ORDER ITEMS
-  # ============================================================
   - name: stg_order_items
     description: >
-      Itens pertencentes aos pedidos, padronizados a partir
-      da camada raw. Mantém uma linha por item de pedido.
-
+      Standardizes order-line identifiers and casts price and discount
+      fields. Grain: one row per order_item_id. No order-status filter is
+      applied.
     columns:
-
       - name: order_item_id
-        description: "Identificador único do item do pedido."
+        description: Stable identifier for an individual order line.
         data_tests:
           - not_null
           - unique
-
       - name: order_id
-        description: "Identificador do pedido ao qual o item pertence."
+        description: Identifier of the order containing this line.
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('stg_orders')
                 field: order_id
-
       - name: product_id
-        description: "Identificador do produto associado ao item."
+        description: Identifier of the catalog product on this line.
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('stg_products')
                 field: product_id
-
       - name: quantity
-        description: "Quantidade do produto comprada no item."
+        description: Number of product units on the line.
         data_tests:
           - not_null
-
       - name: unit_price
-        description: "Preço unitário praticado no momento da compra."
+        description: Unit price charged, cast to decimal(18,2); currency is not identified.
         data_tests:
           - not_null
-
       - name: discount_pct
-        description: "Percentual de desconto aplicado ao item."
+        description: Discount fraction cast to decimal(9,4) and consumed as a fraction in item amount formulas; no range test is defined.
         data_tests:
           - not_null
 
-
-  # ============================================================
-  # PAYMENTS
-  # ============================================================
   - name: stg_payments
     description: >
-      Informações de pagamento dos pedidos, padronizadas a partir
-      da camada raw. Mantém uma linha por pagamento.
-
+      Standardizes payment records and casts payment_amount. Grain: one row
+      per payment_id; a one-payment-per-order constraint is not defined here.
     columns:
-
       - name: payment_id
-        description: "Identificador único do pagamento."
+        description: Identifier of a payment record.
         data_tests:
           - not_null
           - unique
-
       - name: order_id
-        description: "Identificador do pedido relacionado ao pagamento."
+        description: Identifier of the order associated with the payment.
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('stg_orders')
                 field: order_id
-
       - name: payment_method
-        description: "Meio de pagamento utilizado."
+        description: Payment method recorded for the payment.
         data_tests:
           - not_null
-
       - name: payment_amount
-        description: "Valor associado ao pagamento."
+        description: Payment amount cast to decimal(18,2); currency and reconciliation to item revenue are not defined.
         data_tests:
           - not_null
-
       - name: installments
-        description: "Quantidade de parcelas do pagamento."
+        description: Number of installments recorded for the payment.
         data_tests:
           - not_null
-
       - name: payment_status
-        description: "Status do processamento do pagamento."
+        description: Payment processing status supplied by the source; no accepted-value set is defined.
         data_tests:
           - not_null
-
       - name: paid_at
-        description: "Data e hora de confirmação do pagamento."
+        description: Timestamp of payment confirmation when supplied; nullability is not constrained by a staging test.
 
-
-  # ============================================================
-  # SHIPMENTS
-  # ============================================================
   - name: stg_shipments
     description: >
-      Informações logísticas dos pedidos enviados, padronizadas
-      a partir da camada raw. Mantém uma linha por envio.
-
+      Standardizes shipment timestamps, renaming estimated_delivery_date to
+      estimated_delivery_at. Grain: one row per shipment_id.
     columns:
-
       - name: shipment_id
-        description: "Identificador único do envio."
+        description: Identifier of a shipment record.
         data_tests:
           - not_null
           - unique
-
       - name: order_id
-        description: "Identificador do pedido associado ao envio."
+        description: Identifier of the order associated with the shipment.
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('stg_orders')
                 field: order_id
-
       - name: shipped_at
-        description: "Data e hora de despacho do pedido."
-
-
+        description: Timestamp when the shipment was dispatched.
       - name: estimated_delivery_at
-        description: "Data e hora estimadas para entrega."
- 
-
+        description: Estimated delivery timestamp, renamed from the raw estimated_delivery_date field.
       - name: delivered_at
-        description: "Data e hora efetivas da entrega."
+        description: Timestamp when delivery was completed, when supplied.
 
-
-  # ============================================================
-  # REVIEWS
-  # ============================================================
   - name: stg_reviews
     description: >
-      Avaliações realizadas pelos clientes após os pedidos,
-      padronizadas a partir da camada raw.
-      Mantém uma linha por avaliação.
-
+      Standardizes customer review records and renames created_at to
+      reviewed_at. Grain: one row per review_id; a one-review-per-order
+      constraint is not defined here.
     columns:
-
       - name: review_id
-        description: "Identificador único da avaliação."
+        description: Identifier of a review record.
         data_tests:
           - not_null
           - unique
-
       - name: order_id
-        description: "Identificador do pedido avaliado."
+        description: Identifier of the order associated with the review.
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('stg_orders')
                 field: order_id
-
       - name: rating
-        description: "Nota atribuída pelo cliente ao pedido, de 1 a 5."
+        description: Customer rating on the tested integer scale from 1 through 5.
         data_tests:
           - not_null
           - accepted_values:
@@ -298,8 +229,7 @@ models:
                   - 3
                   - 4
                   - 5
-
       - name: reviewed_at
-        description: "Data e hora de criação da avaliação."
+        description: Review creation timestamp, renamed from the raw created_at field.
         data_tests:
           - not_null
