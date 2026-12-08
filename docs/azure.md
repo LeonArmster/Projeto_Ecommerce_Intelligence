@@ -46,3 +46,14 @@ ADF polling times out after 900 seconds by default; timeout does not cancel the 
 Final enabled run on 2026-12-03: 12/12 successful tasks in 3m31s. Disabled run: nine successful, three skipped, 4m. Reconciliation: 7/7 entities, 6,880,803 rows per layer, matching logical schemas, 3.01s. Orders: 1,040,000. Same-day generation produced no new records or pending-state updates. Timings are observations, not benchmarks.
 
 Azure SQL provisioning was blocked by region/free-offer restrictions and is deferred. No Azure SQL database or third dbt target is claimed.
+
+## Static analytics documentation
+
+Azure Static Web Apps is a separate hosting integration, independent of the optional Airflow Azure data branch. The development resource `swa-ecomint-docs-dev` uses the Free hosting plan.
+
+- [GitHub Pages — dbt Docs](https://leonarmster.github.io/Projeto_Ecommerce_Intelligence/)
+- [Azure Static Web Apps — dbt Docs](https://black-plant-02ac5790f.8.azurestaticapps.net)
+
+Provision a Static Web App with deployment source Other and the Free plan. Store its deployment token as the GitHub Actions repository secret `AZURE_STATIC_WEB_APPS_API_TOKEN`; rotate exposed tokens. The existing dbt Docs workflow publishes the same validated files to both destinations, with `skip_app_build` and `skip_api_build` enabled. No Azure warehouse, ADF run or service principal is required for documentation deployment. See [publication architecture](dbt.md#automated-documentation-publication).
+
+The public site is for synthetic portfolio metadata only. Corporate deployments require separate authorization, access controls and security review. Review Azure billing and hosting quotas; the Free hosting plan does not make unrelated Azure resources free.
