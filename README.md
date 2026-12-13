@@ -85,7 +85,11 @@ Trigger `ecommerce_intelligence_pipeline` through the Airflow UI at `http://loca
 - Initial synthetic dataset: approximately **6.4 million records** across seven entities (baseline estimate, not a live count).
 - Successful end-to-end incremental Airflow execution, including dbt data-quality checks and local AI Business Brief persistence.
 - One synchronized RAW incremental run: **0 affected rows across five tables in 10.75 seconds** (observed run, not a benchmark).
-- AI uses validated metrics, deterministic rules, and structured JSON output rather than generating unsupported calculations.
+- The Business Brief uses validated metrics, deterministic rules, and
+  structured JSON. A separate educational sales agent uses one structured
+  planning call and deterministic calculations over fixed synthetic data. It
+  does not query PostgreSQL; read-only PostgreSQL integration remains future
+  V4 work.
 
 ![Airflow DAG execution](docs/images/complete_dag.png)
 
@@ -124,7 +128,7 @@ Explore lineage, model grains, business definitions, column descriptions, snapsh
 - [Setup and local execution](docs/setup.md)
 - [Synthetic data, bootstrap and incremental ingestion](docs/ingestion.md)
 - [dbt staging, intermediate, marts, snapshots and tests](docs/dbt.md)
-- [AI Business Brief, guardrails and persistence](docs/ai-layer.md)
+- [AI Business Brief and educational structured-plan agent](docs/ai-layer.md)
 - [Airflow DAG, end-to-end execution and observability](docs/orchestration.md)
 - [Azure integration and FinOps](docs/azure.md)
 - [Cross-warehouse portability](docs/portability.md)
