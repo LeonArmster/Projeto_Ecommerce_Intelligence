@@ -86,10 +86,10 @@ Trigger `ecommerce_intelligence_pipeline` through the Airflow UI at `http://loca
 - Successful end-to-end incremental Airflow execution, including dbt data-quality checks and local AI Business Brief persistence.
 - One synchronized RAW incremental run: **0 affected rows across five tables in 10.75 seconds** (observed run, not a benchmark).
 - The Business Brief uses validated metrics, deterministic rules, and
-  structured JSON. A separate educational sales agent uses one structured
-  planning call and deterministic calculations over fixed synthetic data. It
-  does not query PostgreSQL; read-only PostgreSQL integration remains future
-  V4 work.
+  structured JSON. The structured-plan sales agent reads the dbt
+  `fct_daily_sales` mart through a dedicated read-only PostgreSQL role and
+  calculates results deterministically. See [AI setup and metric semantics](docs/ai-layer.md)
+  and [local setup](docs/setup.md).
 
 ![Airflow DAG execution](docs/images/complete_dag.png)
 

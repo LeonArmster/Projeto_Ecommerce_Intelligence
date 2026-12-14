@@ -12,6 +12,8 @@ POSTGRES_PORT=5432
 POSTGRES_DB=ecommerce
 POSTGRES_USER=ecommerce
 POSTGRES_PASSWORD=ecommerce
+POSTGRES_READONLY_USER=ecommerce_sales_reader
+POSTGRES_READONLY_PASSWORD=
 
 PGADMIN_EMAIL=admin@admin.com
 PGADMIN_PASSWORD=admin
@@ -28,6 +30,12 @@ http://host.docker.internal:11434
 ```
 
 Never commit real credentials or secrets to Git.
+
+The sales agent uses only `POSTGRES_READONLY_USER` and
+`POSTGRES_READONLY_PASSWORD` for its dedicated PostgreSQL reader account. It
+shares the host, port, and database settings above but never falls back to
+`POSTGRES_USER` or `POSTGRES_PASSWORD`. Leave the reader password unset until
+the role has been provisioned and assigned a password.
 
 ---
 
@@ -154,6 +162,103 @@ This process:
 4. calls the configured LLM provider;
 5. validates the structured output;
 6. persists the result in PostgreSQL.
+
+## Sales Agent Read-Only Database Access
+
+Build the dbt marts before provisioning the reader role. Connect as a database
+administrator/owner to the intended database and run the least-privilege
+provisioning script from the repository root. In PowerShell:
+
+```powershell
+psql -h $env:POSTGRES_HOST -p $env:POSTGRES_PORT -U $env:POSTGRES_USER -d $env:POSTGRES_DB -v target_db="$env:POSTGRES_DB" -f sql/provision_sales_agent_readonly.sql
+```
+
+The script enables `ON_ERROR_STOP`, rejects an undefined/empty `target_db`, and
+checks that it matches `current_database()` before starting a transaction. The
+provisioning changes are transactional and use an advisory lock, so failures
+roll back and concurrent/repeated runs are safe. It creates the dedicated
+`ecommerce_sales_reader` role or enforces `LOGIN`, `NOINHERIT`, `NOSUPERUSER`,
+`NOCREATEDB`, `NOCREATEROLE`, `NOREPLICATION`, and `NOBYPASSRLS`. It refuses an
+existing reader role with any elevated role attribute, role memberships, or
+ownership in the target database; audit and resolve such a role manually
+instead of letting the script silently alter it.
+
+The script configures only the reader role's direct grants: database
+`CONNECT`, schema `USAGE`, and table `SELECT` for
+`analytics_marts.fct_daily_sales`; it removes that role's other direct table
+grants in `analytics_marts`. It never sets or contains a password, and does not
+change `PUBLIC` privileges or grants belonging to other roles. Assign a
+dedicated secret interactively with `\password ecommerce_sales_reader`, then
+set `POSTGRES_READONLY_PASSWORD` in the local, untracked `.env`. Use a secret
+distinct from the existing write account.
+
+These are direct grants, not a complete audit of effective PostgreSQL access.
+Privileges granted to `PUBLIC`, default privileges, and grants to the reader
+in other schemas are outside this script's scope and can provide additional
+access. Use a newly dedicated role and audit those ACLs; do not assume the
+script removes or overrides them. The agent additionally opens read-only
+transactions, but that is a secondary safeguard, not a substitute for
+least-privilege database grants.
+
+The dbt model is materialized as a table. A dbt rebuild may replace the table
+and remove its table-level `SELECT` grant; database `CONNECT` and schema
+`USAGE` are separate grants and are not tied to that table. Re-run
+`sql/provision_sales_agent_readonly.sql` after any rebuild of
+`fct_daily_sales` to restore the `SELECT` grant. The script also resets this
+role's direct table grants in `analytics_marts` on each run.
+
+Run the structured-plan agent with an explicit year, or an unambiguous relative
+year:
+
+```powershell
+uv run python -m ecommerce_intelligence.ai.tool_calling "What were net sales in September 2024?"
+uv run python -m ecommerce_intelligence.ai.tool_calling "Compare December 2024 with January 2025."
+uv run python -m ecommerce_intelligence.ai.tool_calling "What were net sales last year?"
+```
+
+If a sales question has no unambiguous year, the agent asks for clarification
+and performs no database query. The amount is not labeled with a currency
+because the current dbt metric does not declare one.
+
+### Isolated PostgreSQL integration test
+
+The repository integration test is opt-in. Use a disposable PostgreSQL 17
+instance on loopback with an empty `ecommerce_test` database; it refuses other
+database names, non-loopback hosts, existing `analytics_marts` schemas, and
+servers outside major version 17. It creates synthetic fixtures and a
+temporary reader role and application-grant probe role, runs the actual
+provisioning script, and checks missing/empty/mismatched database targets,
+rollback, repeatability, role hardening, membership/ownership rejection,
+preserved credentials, intended and unauthorized table access, and denied
+writes. It then removes only the schema and roles it created. It never uses
+the application's `.env` for its admin connection. The test requires `psql`
+on `PATH`; when using a disposable Docker PostgreSQL container without a host
+`psql`, set
+`SALES_TEST_PSQL_CONTAINER` to that same container's name (its local socket
+must allow the test admin user).
+
+Set these variables only in the test shell:
+
+```powershell
+$env:RUN_SALES_POSTGRES_INTEGRATION = "1"
+$env:SALES_TEST_ISOLATED = "1"
+$env:SALES_TEST_HOST = "127.0.0.1"
+$env:SALES_TEST_PORT = "55432"
+$env:SALES_TEST_DATABASE = "ecommerce_test"
+$env:SALES_TEST_ADMIN_USER = "postgres"
+$env:SALES_TEST_ADMIN_PASSWORD = "<temporary-container-password>"
+# Optional when psql is available only inside the disposable PostgreSQL container:
+$env:SALES_TEST_PSQL_CONTAINER = "<disposable-postgres-container-name>"
+```
+
+Then run the focused integration test:
+
+```powershell
+uv run pytest tests/test_sales_repository_integration.py -v
+```
+
+Without the explicit opt-in and test-only connection settings, the integration
+test is skipped; the normal unit suite does not connect to a database.
 
 ---
 

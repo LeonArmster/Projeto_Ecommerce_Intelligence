@@ -56,27 +56,30 @@ V3 delivers shared dbt models on PostgreSQL and Databricks, Delta MERGE, Unity C
 
 The next implementation milestone is V4. No additional warehouse, infrastructure delivery or intermediate release is required.
 
-## Implemented Educational Sales-Agent Prototype
+## Implemented Structured-Plan Sales-Agent Integration
 
-The structured-plan sales demo is an educational prototype using fixed
-synthetic September-November data. It makes one structured planning call and
-performs retrieval, evidence validation and financial calculations in Python.
-It does not query PostgreSQL or dbt marts, and it does not change the V4 status.
-The native Tool Calling adapter remains available, but the demo's sales
-execution path uses structured planning.
+The sales agent uses one structured planning call, then queries
+`analytics_marts.fct_daily_sales` through external parameterized SQL and a
+dedicated read-only role. Python validates the periods and evidence and performs
+calculations with `Decimal`; it asks for the year when the request is ambiguous.
+The native Tool Calling adapter remains available, but the sales execution path
+uses structured planning. This focused integration does not complete the wider
+V4 analyst milestone.
 
 ## V4 — AI Analyst
 
 Extend the existing Business Brief with controlled analytical investigation
-using local AI and existing dbt marts. The prototype above is not a
-PostgreSQL-backed analyst. Planned steps:
+using local AI and existing dbt marts. The sales integration above is not a
+general-purpose analyst. Planned steps:
 
 - Preserve the existing provider abstraction and use Ollama initially; keep agent logic independent of REST-based model providers. Additional adapters require an explicit integration contract and approval.
 - Generate semantic schema cards from dbt metadata.
 - Implement controlled list_marts, describe_mart, get_metric and run_query tools.
 - Enforce read-only SQL, allowlisted relations, query limits, timeouts and restricted database credentials; evaluate SQL parsing with sqlglot.
-- Integrate allowlisted, read-only PostgreSQL retrieval with validated evidence and deterministic calculations; preserve execution limits and traceability.
-- Evaluate on approximately 30 questions, measuring execution accuracy, refusal behavior, latency, tokens and cost.
+- Extend the established read-only PostgreSQL/evidence pattern to additional
+  governed metrics with bounded queries and traceability.
+- Expand the preliminary five-evaluation run to approximately 30 questions,
+  measuring execution accuracy, refusal behavior, latency, tokens and cost.
 - Consider MCP only if it provides a clear integration benefit.
 
 ## Backlog

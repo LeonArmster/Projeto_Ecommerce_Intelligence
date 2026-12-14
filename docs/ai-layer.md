@@ -140,101 +140,73 @@ LLMProvider
 
 This makes the AI layer replaceable without changing the analytical pipeline.
 
-## Educational Structured-Plan Sales Agent
+## Structured-Plan Sales Agent
 
-The local sales demo uses one structured planning call followed by deterministic
-Python execution. It reuses the provider-neutral `LLMProvider.generate()`
-contract and Ollama's JSON Schema `format` support, as already used by the
-Business Brief. The native `LLMProvider.chat()` and Ollama Tool Calling adapter
-remain available and tested, but this demo does not ask the model to invoke
-functions.
+The sales agent makes one provider-neutral `LLMProvider.generate()` call to
+produce a strict plan, then executes its allowlisted operations deterministically
+in Python. The model never generates SQL, sales amounts, formulas, or final
+answers. Python validates the complete plan before accessing data and uses one
+batched PostgreSQL query for all unique requested year/month periods.
 
-The model returns only an intent and requested operations:
+The only data source is `analytics_marts.fct_daily_sales`, queried through the
+external parameterized SQL file `sql/sales_by_period.sql`. Net sales are the
+sum of item `net_amount` after discounts, excluding cancelled orders and
+including processing orders, as defined by the existing dbt model. This is not
+`payment_amount`. The dbt documentation does not identify a currency, so the
+agent does not label amounts with one.
 
-```json
-{
-  "intent": "sales_analysis",
-  "operations": [
-    {"name": "total_sales", "months": [9, 10]}
-  ]
-}
-```
+Every period includes a calendar year and month. Explicit years and
+unambiguous relative phrases such as “last year” are supported. If the year
+cannot be resolved, the agent asks which calendar year to use and does not
+query PostgreSQL. Cross-year chronological comparisons, including December
+through January, are supported.
 
-The strict schema allows only `sales_analysis`, `greeting`, or `unsupported`,
-the supported operation names, and month numbers from 1 through 12. Extra
-fields, including model-generated amounts, formulas, and answer prose, are
-rejected. Greeting and unsupported plans must contain an empty operations list
-and produce fixed application responses.
+Supported operations are `monthly_sales`, `total_sales`,
+`average_monthly_sales`, `percentage_growth`, and
+`month_over_month_growth`. The latter requires consecutive chronological
+periods; percentage growth uses exactly two chronological periods. Duplicate
+periods, invalid shapes, unsupported years, and non-chronological requests are
+rejected before data access. A plan is limited to 10 operations and 120 unique
+periods per database query.
 
-The demo's allowlisted Python function is `get_sales(month)`. It returns
-synthetic September, October, and November values in BRL; other valid months
-return an explicit `no_data` status. Monetary source values are fixed
-two-decimal strings. Before retrieving anything, Python validates the complete
-plan, including operation arity, month ranges, duplicate operations/months,
-year-boundary growth, and consecutive-month requirements. It retrieves each
-unique required month once and records validated results in an
-execution-scoped evidence ledger.
+The repository returns explicit `no_data` evidence when a requested period has
+no mart rows. Such periods are unavailable, never zero; a zero is reported only
+when the mart contains rows whose observed aggregate is zero. Incomplete
+amounts and database errors are surfaced rather than converted to zero or
+missing-data evidence. All monetary calculations use `Decimal`; displayed
+amounts are rounded to two decimal places with `ROUND_HALF_UP`, without
+claiming a currency. Growth from a zero baseline is reported as not
+calculable.
 
-Supported operations:
+The agent connects with `POSTGRES_READONLY_USER` and
+`POSTGRES_READONLY_PASSWORD`, never the existing write credentials. The
+provisioning script grants the dedicated role direct `SELECT` on
+`analytics_marts.fct_daily_sales`, and connections set both a read-only default
+and a read-only transaction. This does not neutralize privileges from
+`PUBLIC`, default ACLs, or grants in other schemas; audit effective access as
+described in [local setup](setup.md#sales-agent-read-only-database-access).
+Reapply table grants after dbt rebuilds.
 
-- `monthly_sales`: one evidenced month.
-- `total_sales`: sum of the requested, distinct months.
-- `average_monthly_sales`: mean over the requested, distinct months.
-- `percentage_growth`: `(later - earlier) / earlier * 100` for exactly two
-  distinct months, listed chronologically.
-- `month_over_month_growth`: provide two or more consecutive months in
-  chronological order; the agent calculates growth for every adjacent pair.
-  For September through November, this returns September-to-October and
-  October-to-November growth.
-
-Calculations use `Decimal`; monetary and percentage outputs are rounded to two
-decimal places using `ROUND_HALF_UP`. Duplicate months and invalid operation
-shapes are rejected. Missing tool evidence is reported as **unverified**;
-explicit `no_data` evidence is **unavailable**, never zero. A calculation that
-needs any unavailable month is unavailable. Growth from a zero baseline is
-reported as not calculable. December-to-January comparisons are rejected
-because this demo has no year context.
-
-Execution flow:
-
-1. The agent sends the user question and strict JSON Schema to
-   `LLMProvider.generate()` exactly once. The prompt accepts English and
-   Portuguese questions and treats their contents as untrusted input.
-2. Python validates the entire returned plan before any data access. Invalid
-   plans produce a controlled unverified response.
-3. Python retrieves each distinct requested month once through the explicit
-   `get_sales` allowlist, validates the result, and records the evidence.
-4. Python calculates the requested operations and renders the answer only from
-   validated evidence. The LLM is not called again to interpret results.
-
-Run locally with the existing Ollama configuration and pulled model:
+Run locally with Ollama running and the configured model pulled:
 
 ```powershell
+uv run python -m ecommerce_intelligence.ai.tool_calling "What were net sales in September 2024?"
+uv run python -m ecommerce_intelligence.ai.tool_calling --debug "Compare December 2024 with January 2025."
 uv run python -m ecommerce_intelligence.ai.tool_calling "What were net sales in September?"
-uv run python -m ecommerce_intelligence.ai.tool_calling --debug "What were net sales in September?"
 ```
 
+The final example asks for a year clarification without querying the database.
 The optional `--debug` flag logs the provider/model, model-call duration,
-validated plan, unique requested months, tool executions, evidence validation,
-calculation outcomes, execution counters, and elapsed time to stderr. Plan
-validation logs use fixed reason codes and never include model output. Logging
-is limited to the application logger; root, `httpx`, and `httpcore` debug
-output is not enabled. The final answer remains on stdout. Without the flag,
-the demo does not emit debug logs. Prompts, credentials, and hidden reasoning
-are never logged.
+validated plan, unique requested periods, batch retrieval, evidence validation,
+calculation outcomes, and elapsed time to stderr. It does not log prompts or
+credentials. Automated unit tests use fake providers and an injected sales
+lookup, so they do not require PostgreSQL or live inference. The separately
+opt-in integration test is documented in [local setup](setup.md).
 
-The Ollama service must be running and the configured model must support
-structured outputs. Automated tests use fake providers and do not run live
-inference.
-
-Limitations: the figures are fixed educational examples and only one data
-function is available. Structured output constrains the plan's shape but
-cannot guarantee that the model interprets the user's intent or months
-correctly. Python validates and executes only the supported plan, and returns
-controlled responses for invalid or unsupported requests. This demo is not
-part of the production Business Brief workflow and does not access PostgreSQL
-or dbt marts. Allowlisted read-only PostgreSQL integration remains future V4
-work.
+Five preliminary live evaluations using Qwen3 8B and PostgreSQL are summarized
+in the [engineering lessons and benchmark](agent-lessons.md). Their results
+were checked against independent PostgreSQL reference queries, but the small
+sample is not a general model-quality or performance benchmark.
 
 ---
 
