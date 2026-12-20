@@ -39,7 +39,7 @@ Completed capabilities include:
 | V2.1 — Engineering quality and documentation | Complete (engineering scope) |
 | V3 — Multi-platform pipeline | Released v3.0.0 |
 | V3.1 — Dashboard | Delivered early in V2 |
-| V4 — AI Analyst | Next |
+| V4 — AI Analyst | In progress |
 
 V3 delivers shared dbt models on PostgreSQL and Databricks, Delta MERGE, Unity Catalog, optional ADLS Gen2 and Azure Data Factory integration, metadata reconciliation and Airflow FinOps controls. Azure SQL is deferred; BigQuery is backlog.
 
@@ -78,8 +78,11 @@ general-purpose analyst. Planned steps:
 - Enforce read-only SQL, allowlisted relations, query limits, timeouts and restricted database credentials; evaluate SQL parsing with sqlglot.
 - Extend the established read-only PostgreSQL/evidence pattern to additional
   governed metrics with bounded queries and traceability.
-- Expand the preliminary five-evaluation run to approximately 30 questions,
-  measuring execution accuracy, refusal behavior, latency, tokens and cost.
+- Evaluation framework implemented with a bilingual 30-case dataset, structured
+  scoring and CSV reports. Two live runs on unchanged code/model/configuration
+  recorded 51/60 successful case-runs (85%); this is preliminary evidence, and
+  two runs are insufficient for definitive conclusions. Keep live evaluation
+  opt-in and outside default CI.
 - Consider MCP only if it provides a clear integration benefit.
 
 ## Backlog

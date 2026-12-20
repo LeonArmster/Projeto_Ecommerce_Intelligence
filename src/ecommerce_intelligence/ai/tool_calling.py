@@ -14,7 +14,7 @@ from typing import Literal
 
 from dotenv import load_dotenv
 
-from ecommerce_intelligence.ai.llm.base import LLMProvider
+from ecommerce_intelligence.ai.llm.base import GenerationResponse, LLMProvider
 from ecommerce_intelligence.ai.llm.factory import get_llm_provider
 from ecommerce_intelligence.ai.sales_repository import (
     SalesPeriod,
@@ -75,7 +75,7 @@ _RELATIVE_YEAR_OFFSETS = {
     re.compile(r"\b(?:this|current)\s+year\b"): 0,
     re.compile(r"\b(?:last|previous)\s+year\b"): -1,
     re.compile(r"\bnext\s+year\b"): 1,
-    re.compile(r"\b(?:este ano|neste ano|ano atual)\b"): 0,
+    re.compile(r"\b(?:(?:este|neste|deste)\s+ano|ano atual)\b"): 0,
     re.compile(r"\b(?:ano passado|último ano|ultimo ano)\b"): -1,
     re.compile(r"\b(?:ano que vem|próximo ano|proximo ano)\b"): 1,
 }
@@ -183,6 +183,32 @@ class CalculationResult:
         "division_by_zero",
     ]
     text: str
+    values: tuple["CalculationValue", ...] = ()
+
+
+@dataclass(frozen=True)
+class CalculationValue:
+    periods: tuple[SalesPeriod, ...]
+    value: Decimal | None
+
+
+@dataclass(frozen=True)
+class OperationEvaluation:
+    operation: OperationRequest
+    result: CalculationResult
+
+
+@dataclass(frozen=True)
+class AgentRunResult:
+    plan: SalesPlan | None
+    plan_valid: bool
+    plan_error: str | None
+    answer: str
+    lookup_attempted: bool
+    evidence_complete: bool | None
+    operation_results: tuple[OperationEvaluation, ...]
+    generation: GenerationResponse | None
+    execution_error: Exception | None = None
 
 
 def get_sales(periods: Sequence[SalesPeriod]) -> list[SalesResult]:
@@ -468,16 +494,20 @@ def _calculate_operation(
     if operation.name == "monthly_sales":
         period, amount = period_results[0]
         text = f"Net sales for {_format_period(period)}: {_money(amount)}."
+        values = (CalculationValue(periods=(period,), value=amount),)
     elif operation.name == "total_sales":
         period_names = ", ".join(_format_period(period) for period in periods)
+        total = sum(amounts, Decimal("0"))
         text = (
             f"Total sales for {period_names}: "
-            f"{_money(sum(amounts, Decimal('0')))}."
+            f"{_money(total)}."
         )
+        values = (CalculationValue(periods=periods, value=total),)
     elif operation.name == "average_monthly_sales":
         period_names = ", ".join(_format_period(period) for period in periods)
         average = sum(amounts, Decimal("0")) / Decimal(len(amounts))
         text = f"Average monthly sales for {period_names}: {_money(average)}."
+        values = (CalculationValue(periods=periods, value=average),)
     else:
         if operation.name == "percentage_growth":
             growth_pairs = [(period_results[0], period_results[1])]
@@ -487,6 +517,7 @@ def _calculate_operation(
             period = "Month-over-month growth"
 
         growth_texts = []
+        growth_values = []
         for (earlier_period, earlier_amount), (later_period, later_amount) in growth_pairs:
             if earlier_amount == 0:
                 return CalculationResult(
@@ -495,6 +526,12 @@ def _calculate_operation(
                         "Growth cannot be calculated because the earlier "
                         "month's sales are zero."
                     ),
+                    values=(
+                        CalculationValue(
+                            periods=(earlier_period, later_period),
+                            value=None,
+                        ),
+                    ),
                 )
 
             growth = (
@@ -502,27 +539,36 @@ def _calculate_operation(
                 / earlier_amount
                 * Decimal("100")
             ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            growth_values.append(
+                CalculationValue(
+                    periods=(earlier_period, later_period),
+                    value=growth,
+                )
+            )
             growth_texts.append(
                 f"{period} from {_format_period(earlier_period)} to "
                 f"{_format_period(later_period)}: {growth:.2f}%."
             )
         text = " ".join(growth_texts)
+        values = tuple(growth_values)
 
-    return CalculationResult(status="verified", text=text)
+    return CalculationResult(status="verified", text=text, values=values)
 
 
-def _render_plan(
+def _evaluate_plan(
     plan: SalesPlan,
     evidence: list[ToolEvidence],
     *,
     debug: bool,
-) -> str:
+) -> tuple[str, tuple[OperationEvaluation, ...]]:
     if plan.intent != "sales_analysis":
-        return _DIRECT_RESPONSES[plan.intent]
+        return _DIRECT_RESPONSES[plan.intent], ()
 
     rendered = []
+    evaluations = []
     for operation in plan.operations:
         result = _calculate_operation(operation, evidence)
+        evaluations.append(OperationEvaluation(operation=operation, result=result))
         if debug:
             logger.debug(
                 "Calculation outcome | operation=%s | periods=%s | "
@@ -533,25 +579,73 @@ def _render_plan(
                 result.text,
             )
         rendered.append(result.text)
-    return " ".join(rendered)
+    return " ".join(rendered), tuple(evaluations)
 
 
-def run_agent(
+def _render_plan(
+    plan: SalesPlan,
+    evidence: list[ToolEvidence],
+    *,
+    debug: bool,
+) -> str:
+    answer, _evaluations = _evaluate_plan(plan, evidence, debug=debug)
+    return answer
+
+
+class ProviderCallError(RuntimeError):
+    def __init__(self, original_error: Exception):
+        super().__init__("The LLM provider call failed.")
+        self.original_error = original_error
+
+
+def run_agent_detailed(
     question: str,
     provider: LLMProvider,
     *,
     sales_lookup: SalesLookup | None = None,
     debug: bool = False,
-) -> str:
-    """Request one structured plan, then execute it deterministically."""
+    reference_date: date | None = None,
+) -> AgentRunResult:
+    """Return structured planning and execution facts for evaluation."""
     if not question.strip():
         raise ValueError("question must not be empty.")
+    if reference_date is not None and not isinstance(reference_date, date):
+        raise TypeError("reference_date must be a date.")
 
     started_at = time.perf_counter()
     model_call_count = 0
     tool_execution_count = 0
-
     evidence: list[ToolEvidence] = []
+    generation: GenerationResponse | None = None
+
+    def make_result(
+        *,
+        plan: SalesPlan | None = None,
+        plan_valid: bool = False,
+        plan_error: str | None = None,
+        answer: str,
+        lookup_attempted: bool = False,
+        evidence_complete: bool | None = None,
+        operation_results: tuple[OperationEvaluation, ...] = (),
+        execution_error: Exception | None = None,
+    ) -> AgentRunResult:
+        return AgentRunResult(
+            plan=plan,
+            plan_valid=plan_valid,
+            plan_error=plan_error,
+            answer=answer,
+            lookup_attempted=lookup_attempted,
+            evidence_complete=evidence_complete,
+            operation_results=operation_results,
+            generation=generation,
+            execution_error=execution_error,
+        )
+
+    def years_in_question() -> frozenset[int]:
+        current_year = (
+            reference_date.year if reference_date is not None else None
+        )
+        return _years_in_question(question, current_year=current_year)
 
     try:
         if debug:
@@ -588,13 +682,39 @@ def run_agent(
             "invent sales values.\n\n"
             f"Question:\n{question}"
         )
+        if reference_date is not None:
+            prompt = prompt.replace(
+                "Question:\n",
+                (
+                    f"Reference date: {reference_date.isoformat()}. Interpret "
+                    "relative calendar years against this date.\n\nQuestion:\n"
+                ),
+                1,
+            )
         model_call_count = 1
         call_started_at = time.perf_counter()
         try:
-            response = provider.generate(
+            generated = provider.generate_with_metadata(
                 prompt,
                 response_format=SALES_PLAN_SCHEMA,
             )
+            if not isinstance(generated, GenerationResponse) or not isinstance(
+                generated.content,
+                str,
+            ):
+                raise TypeError("Provider returned invalid generation metadata.")
+            if any(
+                token_count is not None
+                and (type(token_count) is not int or token_count < 0)
+                for token_count in (
+                    generated.prompt_tokens,
+                    generated.completion_tokens,
+                )
+            ):
+                raise TypeError("Provider returned invalid token counts.")
+            generation = generated
+        except Exception as error:
+            raise ProviderCallError(error) from error
         finally:
             if debug:
                 logger.debug(
@@ -603,20 +723,20 @@ def run_agent(
                 )
 
         try:
-            plan = _parse_plan(response)
+            plan = _parse_plan(generation.content)
         except (TypeError, ValueError) as error:
             if debug:
                 logger.debug(
                     "Plan validation failed | operations=%s | reason=%s",
-                    _sanitize_plan_operations(response),
+                    _sanitize_plan_operations(generation.content),
                     str(error),
                 )
             try:
-                raw_response = json.loads(response)
+                raw_response = json.loads(generation.content)
             except (json.JSONDecodeError, TypeError):
                 raw_response = None
             if (
-                not _years_in_question(question)
+                not years_in_question()
                 and isinstance(raw_response, dict)
                 and raw_response.get("intent") == "sales_analysis"
             ):
@@ -624,8 +744,14 @@ def run_agent(
                     logger.debug(
                         "Year clarification required | reason=year_ambiguous"
                     )
-                return _YEAR_CLARIFICATION_RESPONSE
-            return _UNVERIFIED_RESPONSE
+                return make_result(
+                    plan_error=str(error),
+                    answer=_YEAR_CLARIFICATION_RESPONSE,
+                )
+            return make_result(
+                plan_error=str(error),
+                answer=_UNVERIFIED_RESPONSE,
+            )
 
         if debug:
             logger.debug(
@@ -643,13 +769,27 @@ def run_agent(
                     "Direct response selected | intent=%s",
                     plan.intent,
                 )
-            return _render_plan(plan, evidence, debug=debug)
+            answer, operation_results = _evaluate_plan(
+                plan,
+                evidence,
+                debug=debug,
+            )
+            return make_result(
+                plan=plan,
+                plan_valid=True,
+                answer=answer,
+                operation_results=operation_results,
+            )
 
-        years_in_question = _years_in_question(question)
-        if not years_in_question:
+        resolved_years = years_in_question()
+        if not resolved_years:
             if debug:
                 logger.debug("Year clarification required | reason=year_ambiguous")
-            return _YEAR_CLARIFICATION_RESPONSE
+            return make_result(
+                plan=plan,
+                plan_valid=True,
+                answer=_YEAR_CLARIFICATION_RESPONSE,
+            )
 
         required_periods = tuple(
             sorted(
@@ -665,16 +805,28 @@ def run_agent(
                 logger.debug(
                     "Plan validation failed | reason=unique_period_limit"
                 )
-            return _UNVERIFIED_RESPONSE
-        if any(period.year not in years_in_question for period in required_periods):
+            return make_result(
+                plan=plan,
+                plan_valid=True,
+                answer=_UNVERIFIED_RESPONSE,
+            )
+        if any(period.year not in resolved_years for period in required_periods):
             if debug:
                 logger.debug(
                     "Plan validation failed | reason=year_not_in_question"
                 )
-            return _UNVERIFIED_RESPONSE
+            return make_result(
+                plan=plan,
+                plan_valid=True,
+                answer=_UNVERIFIED_RESPONSE,
+            )
 
         if not required_periods:
-            return _UNVERIFIED_RESPONSE
+            return make_result(
+                plan=plan,
+                plan_valid=True,
+                answer=_UNVERIFIED_RESPONSE,
+            )
 
         if debug:
             logger.debug(
@@ -690,9 +842,9 @@ def run_agent(
                 len(required_periods),
             )
         lookup = sales_lookup if sales_lookup is not None else get_sales
-        raw_results = lookup(required_periods)
         validated_results: dict[SalesPeriod, SalesResult] = {}
         try:
+            raw_results = lookup(required_periods)
             for raw_result in raw_results:
                 period = SalesPeriod(
                     year=raw_result["year"],
@@ -706,13 +858,21 @@ def run_agent(
                 )
             if set(validated_results) != set(required_periods):
                 raise ValueError("Sales tool omitted requested period evidence.")
-        except (KeyError, TypeError, ValueError):
+        except Exception as error:
             if debug:
                 logger.debug(
                     "Evidence validation failed | tool=get_sales | "
-                    "reason=invalid_result"
+                    "error_type=%s",
+                    type(error).__name__,
                 )
-            raise
+            return make_result(
+                plan=plan,
+                plan_valid=True,
+                answer=_UNVERIFIED_RESPONSE,
+                lookup_attempted=True,
+                evidence_complete=False,
+                execution_error=error,
+            )
 
         for period in required_periods:
             result = validated_results[period]
@@ -730,7 +890,19 @@ def run_agent(
                     result,
                 )
 
-        return _render_plan(plan, evidence, debug=debug)
+        answer, operation_results = _evaluate_plan(
+            plan,
+            evidence,
+            debug=debug,
+        )
+        return make_result(
+            plan=plan,
+            plan_valid=True,
+            answer=answer,
+            lookup_attempted=True,
+            evidence_complete=True,
+            operation_results=operation_results,
+        )
     finally:
         if debug:
             logger.debug(
@@ -741,6 +913,28 @@ def run_agent(
                 len(evidence),
                 time.perf_counter() - started_at,
             )
+
+
+def run_agent(
+    question: str,
+    provider: LLMProvider,
+    *,
+    sales_lookup: SalesLookup | None = None,
+    debug: bool = False,
+) -> str:
+    """Request one structured plan, then execute it deterministically."""
+    try:
+        result = run_agent_detailed(
+            question,
+            provider,
+            sales_lookup=sales_lookup,
+            debug=debug,
+        )
+    except ProviderCallError as error:
+        raise error.original_error
+    if result.execution_error is not None:
+        raise result.execution_error
+    return result.answer
 
 
 def _configure_debug_logging() -> None:
