@@ -15,10 +15,10 @@ Record material failures and permanent safeguards, not every prompt or typo. Pen
 | 2026-12 | Database retrieval was coupled to agent planning | The agent needed live data without making model or SQL behavior part of its calculation logic | Use a repository boundary for fixed, parameterized mart queries; inject the lookup in offline contract tests | Implemented; unit and isolated PostgreSQL integration tests pass |
 | 2026-12 | Read-only application settings alone do not guarantee least privilege | A client-side read-only transaction does not constrain every session or inherited database grant | Use a dedicated database role, no writer-credential fallback, read-only transactions, and audit memberships, ownership, `PUBLIC`, and effective ACLs | Implemented; provisioning limits direct grants and documents ACLs outside its scope |
 | 2026-12 | Fetching periods separately would add database round trips | An analytical plan can require several months and operations | Deduplicate all requested year/month pairs and retrieve them with one parameterized query | Implemented and covered by unit and integration tests |
-| 2026-12 | Agent-generated values need an independent correctness check | A plausible response is not evidence that the metric or arithmetic is correct | Validate live results against independent PostgreSQL reference queries; retain offline tests for contracts, not model interpretation | Five preliminary live evaluations reported; see benchmark below |
-| 2026-12 | Passing fake-provider tests did not establish Qwen3 planning quality | Unit tests verify contracts, not model intent selection or latency | Keep unit tests for deterministic behavior and evaluate representative questions against the actual local model separately | Five live evaluations completed; larger evaluation remains pending and is not run in CI |
+| 2026-12 | Agent-generated values need an independent correctness check | A plausible response is not evidence that the metric or arithmetic is correct | Validate live results against independent PostgreSQL reference queries; retain offline contract tests for contracts, not model interpretation | Five preliminary checks and two 30-case live evaluation runs reported; see benchmark below |
+| 2026-12 | Passing fake-provider tests did not establish Qwen3 planning quality | Unit tests verify contracts, not model intent selection or latency | Keep deterministic offline tests separate from explicit live model evaluation | Framework implemented; two 30-case runs recorded below, not run in CI |
 | 2026-12 | Month-over-month range was rejected | Python applied an exact-two-month rule to both growth operations and calculated only one pair | Define `percentage_growth` as exactly two months; define month-over-month as a consecutive range and calculate every adjacent pair | Regression tests pass; five live evaluations include monthly comparisons |
-| 2026-12 | Architectural assumptions survived unit tests but failed realistic requests | The planned interface was not exercised end-to-end with a complex question | Validate architecture with realistic executions as well as unit tests before claiming model-level reliability | Required for each model/prompt change |
+| 2026-12 | Sales plans sometimes split one requested total into separate monthly totals or ask for an already explicit year | The model can select multiple individual operations or misread explicit temporal context | Score plan operations and periods independently; retain the exact question, structured plan and failure code in each live report | Observed in both 30-case runs; model-level reliability remains under evaluation |
 | 2026-12 | Inference dominated observed end-to-end latency | The provider call consumed over 99.9% of measured execution time in a five-evaluation sample | Record inference as the observed bottleneck; gather a larger representative sample before attempting performance optimization | Preliminary observation only; not a general performance baseline |
 
 Keep credentials outside Git; rotate any exposed credentials. Use actual execution evidence and check installed CLI versions before recommending commands.
@@ -50,5 +50,32 @@ performance or reliability benchmark. The sample contains only five
 evaluations and does not establish a latency distribution, repeatability
 across hardware/model settings, or broad intent accuracy. Offline fake-provider
 tests validate the agent contract and deterministic calculations; they do not
-evaluate real-model interpretation. The broader evaluation remains planned in
-the [V4 roadmap](roadmap.md).
+evaluate real-model interpretation. The broader live evaluation baseline is
+recorded below and remains preliminary; see the [V4 roadmap](roadmap.md).
+
+## Two-run 30-case live evaluation baseline
+
+Two live runs were performed with unchanged application code, model, and
+configuration, using the version-controlled 30-case sales-agent evaluation
+set. These are reported run observations, not results regenerated by tests:
+
+| Run | Passed | Success rate | Mean latency | P95 latency |
+|---|---:|---:|---:|---:|
+| 1 | 23/30 | 76.67% | 18.45 s | 63.49 s |
+| 2 | 28/30 | 93.33% | 17.24 s | 59.89 s |
+| Combined case-runs | 51/60 | 85.00% | — | — |
+
+Across the two runs, 23 cases passed both times, two failed both times, and
+five changed outcome. The recurring observed failure patterns were:
+
+- returning separate monthly totals when the question requested one combined
+  total;
+- asking for year clarification even though the question stated the year.
+
+Two runs are insufficient for definitive conclusions about model quality,
+repeatability, latency, or improvement. The five preliminary evaluations above
+are a separate earlier check. Deterministic offline tests exercise parsing,
+execution, and scoring with fake providers and synthetic fixtures; they do not
+call the model and cannot establish live planning accuracy. Conversely, these
+live runs do not replace offline regression tests. The live evaluator is
+explicitly opt-in and is excluded from default CI.

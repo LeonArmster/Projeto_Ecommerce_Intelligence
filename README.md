@@ -90,6 +90,11 @@ Trigger `ecommerce_intelligence_pipeline` through the Airflow UI at `http://loca
   `fct_daily_sales` mart through a dedicated read-only PostgreSQL role and
   calculates results deterministically. See [AI setup and metric semantics](docs/ai-layer.md)
   and [local setup](docs/setup.md).
+- The sales-agent evaluator has 30 bilingual golden cases and deterministic
+  offline tests; live runs are opt-in and separate from CI. Two reported live
+  runs scored 51/60 case-runs (85%), preliminary evidence rather than a
+  definitive benchmark. See the [evaluation methodology and
+  observations](docs/ai-layer.md#opt-in-sales-agent-evaluation).
 
 ![Airflow DAG execution](docs/images/complete_dag.png)
 

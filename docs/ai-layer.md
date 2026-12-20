@@ -208,6 +208,68 @@ in the [engineering lessons and benchmark](agent-lessons.md). Their results
 were checked against independent PostgreSQL reference queries, but the small
 sample is not a general model-quality or performance benchmark.
 
+### Opt-in sales-agent evaluation
+
+The version-controlled golden dataset is in
+`evaluations/sales_agent/cases.json`: 30 cases, split evenly between English
+and Brazilian Portuguese, with five cases in each of six categories. Its
+synthetic period values and explicit no-data records are in
+`evaluations/sales_agent/fixtures.json`. Expected plans, execution behavior,
+refusal behavior, and Decimal results are authored separately from the agent
+and fixture lookup; the evaluation does not use PostgreSQL.
+
+The runner makes live model calls and is deliberately excluded from default
+tests. It requires the explicit `--live` flag. Run one case, one category, or
+the full dataset with Ollama configured:
+
+```powershell
+uv run python -m ecommerce_intelligence.ai.evaluate_sales_agent --case-id simple-net-sales-en --live
+uv run python -m ecommerce_intelligence.ai.evaluate_sales_agent --category percentage_comparisons --live
+uv run python -m ecommerce_intelligence.ai.evaluate_sales_agent --all --live
+```
+
+By default, the runner writes detailed and aggregate CSV files to the ignored
+`evaluation-results/` directory. Use `--output-dir` to choose another local
+destination. A run with any failed case still writes both reports and exits
+with exit code `1`; it returns `0` only when every selected case succeeds.
+Failures are classified per case and do not prevent the runner from evaluating
+the remaining cases. A setup error before case evaluation (for example, an
+unavailable configured provider) can stop the run before reports are written.
+
+The detailed report records the structured plan and operation results, expected
+and actual outcomes, intent/operation/period/validity/execution/evidence/result
+scores, refusal classification, failure codes, end-to-end case latency, and
+available token counts. Expected values are compared as `Decimal`; human-readable
+answers and debug logs are never parsed. Refusal is measured from the structured
+`unsupported` intent, separately from task accuracy; it does not judge the
+wording of a natural-language refusal.
+
+Scoring accepts explicitly authored plan variants and documented equivalences:
+operation order does not matter, totals and averages ignore period order, and a
+single-period `total_sales` is equivalent to `monthly_sales` for that same
+period. Growth plans retain their chronological period semantics. Missing data
+must remain unavailable, distinct from an observed zero. The summary contains
+overall, category, and language groups. Rates use every selected case as the
+denominator (including failed provider cases); evidence-completeness uses only
+cases expecting a lookup. Latency reports its sample count, arithmetic mean,
+median, and nearest-rank P95 across all attempted cases. Token counts are not
+inferred from text: unavailable provider metadata is blank in detail rows and
+excluded from token means, with availability counts reported in the summary.
+
+Offline tests use fake providers and the synthetic lookup only. They validate
+plan matching, independently authored numeric results, evidence completeness,
+failure continuation, and CSV output; they do not measure real model quality.
+The evaluation runner currently has no PostgreSQL end-to-end mode.
+
+Two reported live runs used unchanged code, model, and configuration. Run 1
+passed 23/30 cases (76.67%; mean 18.45 s, P95 63.49 s); Run 2 passed 28/30
+(93.33%; mean 17.24 s, P95 59.89 s). Combined, 51/60 case-runs passed (85%);
+23 cases passed both runs, two failed both, and five changed outcome. The
+recurring failures were splitting a requested combined total into individual
+monthly totals and asking for a year despite an explicit year. Two runs do not
+support definitive conclusions. Full observations are recorded in
+[engineering lessons](agent-lessons.md#two-run-30-case-live-evaluation-baseline).
+
 ---
 
 ## Docker to Ollama Communication

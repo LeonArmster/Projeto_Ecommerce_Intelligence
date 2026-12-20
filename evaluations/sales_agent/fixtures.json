@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "periods": [
+    {"year": 2024, "month": 1, "status": "available", "net_sales": "1000.00"},
+    {"year": 2024, "month": 2, "status": "available", "net_sales": "1250.00"},
+    {"year": 2024, "month": 3, "status": "available", "net_sales": "0.00"},
+    {"year": 2024, "month": 4, "status": "available", "net_sales": "1600.00"},
+    {"year": 2024, "month": 5, "status": "no_data", "net_sales": null},
+    {"year": 2024, "month": 6, "status": "available", "net_sales": "900.00"},
+    {"year": 2024, "month": 7, "status": "available", "net_sales": "1500.00"},
+    {"year": 2024, "month": 8, "status": "available", "net_sales": "1800.00"},
+    {"year": 2024, "month": 9, "status": "available", "net_sales": "2100.00"},
+    {"year": 2024, "month": 10, "status": "available", "net_sales": "1890.00"},
+    {"year": 2024, "month": 11, "status": "no_data", "net_sales": null},
+    {"year": 2024, "month": 12, "status": "available", "net_sales": "2000.00"},
+    {"year": 2025, "month": 1, "status": "available", "net_sales": "2500.00"},
+    {"year": 2025, "month": 2, "status": "available", "net_sales": "2250.00"},
+    {"year": 2025, "month": 3, "status": "available", "net_sales": "3000.00"},
+    {"year": 2025, "month": 4, "status": "available", "net_sales": "3600.00"},
+    {"year": 2026, "month": 1, "status": "available", "net_sales": "3200.00"},
+    {"year": 2026, "month": 2, "status": "available", "net_sales": "3400.00"},
+    {"year": 2026, "month": 3, "status": "available", "net_sales": "3600.00"},
+    {"year": 2027, "month": 1, "status": "available", "net_sales": "3100.00"}
+  ]
+}

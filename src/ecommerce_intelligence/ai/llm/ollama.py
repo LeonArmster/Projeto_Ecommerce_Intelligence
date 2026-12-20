@@ -8,6 +8,7 @@ from ollama import Client
 from ecommerce_intelligence.ai.llm.base import (
     ChatMessage,
     ChatResponse,
+    GenerationResponse,
     LLMProvider,
     ToolCall,
     ToolDefinition,
@@ -35,19 +36,37 @@ class OllamaProvider(LLMProvider):
         prompt: str,
         response_format: dict | None = None,
     ) -> str:
+        return self.generate_with_metadata(
+            prompt,
+            response_format=response_format,
+        ).content
 
+    def generate_with_metadata(
+        self,
+        prompt: str,
+        response_format: dict | None = None,
+    ) -> GenerationResponse:
         response = self.client.chat(
             model=self.model,
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt,
-                }
-            ],
+            messages=[{"role": "user", "content": prompt}],
             format=response_format,
         )
+        prompt_tokens = self._token_count(response, "prompt_eval_count")
+        completion_tokens = self._token_count(response, "eval_count")
+        return GenerationResponse(
+            content=response["message"]["content"],
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+        )
 
-        return response["message"]["content"]
+    @staticmethod
+    def _token_count(response: object, name: str) -> int | None:
+        value = (
+            response.get(name)
+            if isinstance(response, Mapping)
+            else getattr(response, name, None)
+        )
+        return value if type(value) is int and value >= 0 else None
 
     def chat(
         self,

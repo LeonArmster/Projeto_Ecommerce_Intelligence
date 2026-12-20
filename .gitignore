@@ -24,6 +24,7 @@ data/processed/*
 # Logs
 logs/
 *.log
+/evaluation-results/
 
 # dbt
 dbt/target/

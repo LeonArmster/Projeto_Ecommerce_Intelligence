@@ -27,6 +27,13 @@ class ChatResponse:
     tool_calls: tuple[ToolCall, ...] = ()
 
 
+@dataclass(frozen=True)
+class GenerationResponse:
+    content: str
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+
+
 ToolDefinition = Mapping[str, object]
 
 
@@ -42,6 +49,15 @@ class LLMProvider(ABC):
         response_format: dict | None = None,
     ) -> str:
         pass
+
+    def generate_with_metadata(
+        self,
+        prompt: str,
+        response_format: dict | None = None,
+    ) -> GenerationResponse:
+        return GenerationResponse(
+            content=self.generate(prompt, response_format=response_format)
+        )
 
     @abstractmethod
     def chat(
