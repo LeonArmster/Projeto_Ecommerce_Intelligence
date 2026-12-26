@@ -79,3 +79,34 @@ execution, and scoring with fake providers and synthetic fixtures; they do not
 call the model and cannot establish live planning accuracy. Conversely, these
 live runs do not replace offline regression tests. The live evaluator is
 explicitly opt-in and is excluded from default CI.
+
+## 90-attempt live reliability observations
+
+Three live runs of the same 30-case dataset produced **72/90 raw operational
+passes (80.00%)**, with **20 always-passed cases**, **seven inconsistent
+cases**, **three always-failed cases**, and **zero provider errors**. These are
+the statuses recorded in the original reports.
+
+Two raw failures for `growth-monthly-range-en` used separate January-February
+and February-March operations, with the exact expected results of **+25.00%**
+and **-100.00%**. The evaluator required one grouped operation, causing these
+confirmed semantic false negatives. Both raw rows had valid plans and complete
+evidence, but were classified `WRONG_OPERATION;WRONG_PERIOD;WRONG_RESULT`.
+Focused offline tests now accept grouped or split forms only when every expected
+chronological adjacent pair appears exactly once with the same verified status
+and Decimal value; evidence checks remain in force. This does not relax totals,
+averages, or other metric matching.
+
+**Potential corrected scoring**, if those two observed attempts are rescored
+under the corrected rule, is **74/90 (82.22%)**, with **21 always-passed**,
+**six inconsistent**, and **three always-failed** cases. This is a calculated
+reclassification, not the raw report result; original CSVs were not modified
+or regenerated, and no statistical-significance claim is made.
+
+One attempt for `aggregate-faturamento-pt` recorded **651.48 seconds** and
+**26,195 completion tokens**. It is an observed extreme in this sample, not a
+general latency or token-consumption baseline.
+
+Historical detailed CSVs without dataset and fixture fingerprints remain
+readable by the offline comparator, but are now explicitly classified as
+descriptive and unverified. They do not count as primary verified matches.
