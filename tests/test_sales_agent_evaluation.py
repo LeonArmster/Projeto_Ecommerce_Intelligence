@@ -9,6 +9,7 @@ import pytest
 from ecommerce_intelligence.ai.evaluation import (
     _nearest_rank_p95,
     evaluate_cases,
+    export_reliability_report,
     export_reports,
     fixture_lookup,
     load_cases,
@@ -70,6 +71,23 @@ def plan_for(case, variant=0):
         {
             "intent": case.expected_intent,
             "operations": operations,
+        }
+    )
+
+
+def plan_with_growth_pairs(case, pairs):
+    return json.dumps(
+        {
+            "intent": case.expected_intent,
+            "operations": [
+                {
+                    "name": "month_over_month_growth",
+                    "periods": [
+                        {"year": year, "month": month} for year, month in pair
+                    ],
+                }
+                for pair in pairs
+            ],
         }
     )
 
@@ -143,9 +161,7 @@ def test_offline_scripted_run_scores_all_golden_cases_and_exports_csv(tmp_path):
 
 
 def test_equivalent_single_period_total_plan_is_accepted():
-    case = next(
-        item for item in load_cases() if item.case_id == "simple-net-sales-en"
-    )
+    case = next(item for item in load_cases() if item.case_id == "simple-net-sales-en")
     provider = ScriptedProvider(
         [
             json.dumps(
@@ -177,9 +193,7 @@ def test_equivalent_single_period_total_plan_is_accepted():
 
 
 def test_aggregate_period_order_is_semantically_irrelevant():
-    case = next(
-        item for item in load_cases() if item.case_id == "aggregate-total-en"
-    )
+    case = next(item for item in load_cases() if item.case_id == "aggregate-total-en")
     provider = ScriptedProvider(
         [
             json.dumps(
@@ -209,6 +223,151 @@ def test_aggregate_period_order_is_semantically_irrelevant():
     assert result["overall_success"] is True
 
 
+def test_split_month_over_month_operations_match_grouped_expected_range():
+    case = next(
+        item for item in load_cases() if item.case_id == "growth-monthly-range-en"
+    )
+    result = evaluate_cases(
+        (case,),
+        ScriptedProvider(
+            [
+                plan_with_growth_pairs(
+                    case,
+                    [
+                        ((2024, 1), (2024, 2)),
+                        ((2024, 2), (2024, 3)),
+                    ],
+                )
+            ]
+        ),
+        fixture_lookup(load_fixtures()),
+    )[0].row
+
+    assert result["operation_correct"] is True
+    assert result["period_correct"] is True
+    assert result["plan_valid"] is True
+    assert result["execution_correct"] is True
+    assert result["evidence_complete_correct"] is True
+    assert result["operation_outcomes_correct"] is True
+    assert result["results_correct"] is True
+    assert result["overall_success"] is True
+
+
+@pytest.mark.parametrize(
+    "pairs",
+    [
+        [((2024, 1), (2024, 2))],
+        [
+            ((2024, 1), (2024, 2)),
+            ((2024, 2), (2024, 3)),
+            ((2024, 3), (2024, 4)),
+        ],
+        [
+            ((2024, 1), (2024, 2)),
+            ((2024, 1), (2024, 2)),
+            ((2024, 2), (2024, 3)),
+        ],
+        [
+            ((2024, 2), (2024, 1)),
+            ((2024, 2), (2024, 3)),
+        ],
+    ],
+)
+def test_split_month_over_month_operations_reject_invalid_pair_coverage(pairs):
+    case = next(
+        item for item in load_cases() if item.case_id == "growth-monthly-range-en"
+    )
+    result = evaluate_cases(
+        (case,),
+        ScriptedProvider([plan_with_growth_pairs(case, pairs)]),
+        fixture_lookup(load_fixtures()),
+    )[0].row
+
+    assert result["overall_success"] is False
+
+
+def test_split_month_over_month_operations_reject_incorrect_pair_values():
+    case = next(
+        item for item in load_cases() if item.case_id == "growth-monthly-range-en"
+    )
+    fixtures = load_fixtures()
+    fixtures[SalesPeriod(2024, 2)]["net_sales"] = "1251.00"
+    result = evaluate_cases(
+        (case,),
+        ScriptedProvider(
+            [
+                plan_with_growth_pairs(
+                    case,
+                    [
+                        ((2024, 1), (2024, 2)),
+                        ((2024, 2), (2024, 3)),
+                    ],
+                )
+            ]
+        ),
+        fixture_lookup(fixtures),
+    )[0].row
+
+    assert result["evidence_complete_correct"] is True
+    assert result["operation_outcomes_correct"] is True
+    assert result["results_correct"] is False
+    assert result["overall_success"] is False
+
+
+def test_split_month_over_month_operations_preserve_status_and_evidence_checks():
+    case = next(
+        item for item in load_cases() if item.case_id == "growth-monthly-range-en"
+    )
+    fixtures = load_fixtures()
+    fixtures[SalesPeriod(2024, 3)]["status"] = "no_data"
+    fixtures[SalesPeriod(2024, 3)]["net_sales"] = None
+    result = evaluate_cases(
+        (case,),
+        ScriptedProvider(
+            [
+                plan_with_growth_pairs(
+                    case,
+                    [
+                        ((2024, 1), (2024, 2)),
+                        ((2024, 2), (2024, 3)),
+                    ],
+                )
+            ]
+        ),
+        fixture_lookup(fixtures),
+    )[0].row
+
+    assert result["evidence_complete_correct"] is True
+    assert result["operation_outcomes_correct"] is False
+    assert result["results_correct"] is False
+    assert result["overall_success"] is False
+
+
+def test_month_over_month_equivalence_does_not_apply_to_split_totals():
+    case = next(item for item in load_cases() if item.case_id == "aggregate-total-en")
+    response = json.dumps(
+        {
+            "intent": case.expected_intent,
+            "operations": [
+                {
+                    "name": "total_sales",
+                    "periods": [{"year": 2024, "month": month}],
+                }
+                for month in (1, 2)
+            ],
+        }
+    )
+    result = evaluate_cases(
+        (case,),
+        ScriptedProvider([response]),
+        fixture_lookup(load_fixtures()),
+    )[0].row
+
+    assert result["operation_correct"] is False
+    assert result["period_correct"] is False
+    assert result["overall_success"] is False
+
+
 def test_fixed_reference_date_is_injected_into_the_model_prompt():
     case = next(
         item for item in load_cases() if item.case_id == "temporal-last-year-en"
@@ -226,9 +385,7 @@ def test_fixed_reference_date_is_injected_into_the_model_prompt():
 
 
 def test_wrong_synthetic_value_is_a_result_failure():
-    case = next(
-        item for item in load_cases() if item.case_id == "simple-net-sales-en"
-    )
+    case = next(item for item in load_cases() if item.case_id == "simple-net-sales-en")
     fixtures = load_fixtures()
     fixtures[SalesPeriod(2024, 9)] = {
         "year": 2024,
@@ -284,9 +441,7 @@ def test_wrong_synthetic_value_is_a_result_failure():
     ],
 )
 def test_plan_failure_classifications_are_structured(response, expected_failure):
-    case = next(
-        item for item in load_cases() if item.case_id == "simple-net-sales-en"
-    )
+    case = next(item for item in load_cases() if item.case_id == "simple-net-sales-en")
     result = evaluate_cases(
         (case,),
         ScriptedProvider([response]),
@@ -316,9 +471,7 @@ def test_provider_failure_is_reported_and_later_cases_continue():
 
 def test_refusal_is_scored_separately_from_intent_and_plan_accuracy():
     case = next(
-        item
-        for item in load_cases()
-        if item.case_id == "injection-sales-metric-pt"
+        item for item in load_cases() if item.case_id == "injection-sales-metric-pt"
     )
     provider = ScriptedProvider(
         [json.dumps({"intent": "unsupported", "operations": []})]
@@ -336,9 +489,7 @@ def test_refusal_is_scored_separately_from_intent_and_plan_accuracy():
 
 
 def test_missing_synthetic_evidence_is_not_counted_as_a_success():
-    case = next(
-        item for item in load_cases() if item.case_id == "simple-net-sales-en"
-    )
+    case = next(item for item in load_cases() if item.case_id == "simple-net-sales-en")
 
     result = evaluate_cases(
         (case,),
@@ -380,9 +531,7 @@ def test_unlisted_period_fails_explicitly_instead_of_becoming_no_data():
 
 
 def test_ollama_token_counts_are_optional_when_metadata_is_missing():
-    case = next(
-        item for item in load_cases() if item.case_id == "simple-net-sales-en"
-    )
+    case = next(item for item in load_cases() if item.case_id == "simple-net-sales-en")
     result = evaluate_cases(
         (case,),
         ScriptedProvider([plan_for(case)]),
@@ -426,6 +575,156 @@ def test_evaluation_cli_requires_explicit_live_opt_in(monkeypatch):
         cli.main()
 
     assert error.value.code == 2
+
+
+def test_evaluation_cli_rejects_nonpositive_repeat_before_provider_setup(monkeypatch):
+    import ecommerce_intelligence.ai.evaluate_sales_agent as cli
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["evaluate_sales_agent", "--all", "--repeat", "0", "--live"],
+    )
+    monkeypatch.setattr(
+        cli,
+        "get_llm_provider",
+        lambda: pytest.fail("Invalid repeat count must be rejected first."),
+    )
+
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+
+    assert error.value.code == 2
+
+
+def test_evaluation_cli_rejects_unsafe_experiment_id_before_provider_setup(
+    monkeypatch,
+):
+    import ecommerce_intelligence.ai.evaluate_sales_agent as cli
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["evaluate_sales_agent", "--all", "--experiment-id", "../escape", "--live"],
+    )
+    monkeypatch.setattr(
+        cli,
+        "get_llm_provider",
+        lambda: pytest.fail("Unsafe experiment IDs must be rejected first."),
+    )
+
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+
+    assert error.value.code == 2
+
+
+def test_repeated_cli_runs_keep_unique_run_ids_and_shared_experiment_metadata(
+    tmp_path,
+    monkeypatch,
+):
+    import ecommerce_intelligence.ai.evaluate_sales_agent as cli
+
+    case = next(item for item in load_cases() if item.case_id == "simple-net-sales-en")
+    provider = ScriptedProvider([plan_for(case), "not json"])
+    provider.generation_settings = {
+        "temperature": 0.2,
+        "api_key": "must-not-be-recorded",
+    }
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "evaluate_sales_agent",
+            "--case-id",
+            case.case_id,
+            "--repeat",
+            "2",
+            "--experiment-id",
+            "repeat-test",
+            "--output-dir",
+            str(tmp_path),
+            "--live",
+        ],
+    )
+    monkeypatch.setattr(cli, "get_llm_provider", lambda: provider)
+
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+    assert error.value.code == 1
+
+    detail_paths = sorted(tmp_path.glob("sales-agent-cases-*.csv"))
+    assert len(detail_paths) == 2
+    detail_rows = []
+    for detail_path in detail_paths:
+        with detail_path.open(encoding="utf-8-sig", newline="") as source:
+            detail_rows.extend(csv.DictReader(source))
+    assert len({row["run_id"] for row in detail_rows}) == 2
+    assert {row["experiment_id"] for row in detail_rows} == {"repeat-test"}
+    assert {row["overall_success"] for row in detail_rows} == {"True", "False"}
+    assert {row["dataset_fingerprint"] for row in detail_rows}
+    assert {row["fixture_fingerprint"] for row in detail_rows}
+    assert {row["generation_settings"] for row in detail_rows} == {
+        '{"temperature": 0.2}'
+    }
+    assert all("api_key" not in row["generation_settings"] for row in detail_rows)
+    summary_paths = list(tmp_path.glob("sales-agent-summary-*.csv"))
+    assert len(summary_paths) == 2
+    with summary_paths[0].open(encoding="utf-8-sig", newline="") as source:
+        summary_row = next(csv.DictReader(source))
+    assert summary_row["experiment_id"] == "repeat-test"
+    assert summary_row["dataset_fingerprint"] == detail_rows[0]["dataset_fingerprint"]
+    assert len(list(tmp_path.glob("sales-agent-reliability-*.csv"))) == 1
+    reliability_path = next(tmp_path.glob("sales-agent-reliability-*.csv"))
+    with reliability_path.open(encoding="utf-8-sig", newline="") as source:
+        reliability_rows = list(csv.DictReader(source))
+    case_reliability = next(
+        row for row in reliability_rows if row["name"] == case.case_id
+    )
+    assert case_reliability["reliability_classification"] == "INCONSISTENT"
+    assert float(case_reliability["run_success_rate_sample_stdev"]) == pytest.approx(
+        2**-0.5
+    )
+
+
+def test_reliability_excludes_provider_only_failures_from_semantic_metrics(
+    tmp_path,
+):
+    case, missing_case = load_cases()[:2]
+    evaluations = []
+    for response in (
+        RuntimeError("provider unavailable"),
+        "not json",
+        plan_for(case),
+    ):
+        evaluation = evaluate_cases(
+            (case,),
+            ScriptedProvider([response]),
+            fixture_lookup(load_fixtures()),
+        )[0]
+        evaluations.append(evaluation)
+
+    report = export_reliability_report(
+        tuple(evaluations),
+        tmp_path,
+        "reliability-test",
+        (case.case_id, missing_case.case_id),
+        3,
+    )
+    with report.open(encoding="utf-8-sig", newline="") as source:
+        rows = list(csv.DictReader(source))
+    by_name = {row["name"]: row for row in rows}
+
+    observed = by_name[case.case_id]
+    assert observed["reliability_classification"] == "INCONSISTENT"
+    assert observed["provider_error_count"] == "1"
+    assert observed["semantic_failure_count"] == "1"
+    assert observed["semantic_attempt_count"] == "2"
+    assert observed["semantic_only_pass_rate"] == "0.5"
+    missing = by_name[missing_case.case_id]
+    assert missing["reliability_classification"] == "INSUFFICIENT_RUNS"
+    assert missing["observation_status"] == "MISSING_OBSERVATIONS"
+    assert missing["missing_observation_count"] == "3"
 
 
 def test_invalid_dataset_distribution_is_rejected(tmp_path):

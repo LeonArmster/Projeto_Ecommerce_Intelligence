@@ -226,6 +226,8 @@ the full dataset with Ollama configured:
 uv run python -m ecommerce_intelligence.ai.evaluate_sales_agent --case-id simple-net-sales-en --live
 uv run python -m ecommerce_intelligence.ai.evaluate_sales_agent --category percentage_comparisons --live
 uv run python -m ecommerce_intelligence.ai.evaluate_sales_agent --all --live
+uv run python -m ecommerce_intelligence.ai.evaluate_sales_agent --all --repeat 5 --live
+uv run python -m ecommerce_intelligence.ai.evaluate_sales_agent --all --repeat 5 --experiment-id qwen3-repeat-check --live
 ```
 
 By default, the runner writes detailed and aggregate CSV files to the ignored
@@ -235,20 +237,36 @@ with exit code `1`; it returns `0` only when every selected case succeeds.
 Failures are classified per case and do not prevent the runner from evaluating
 the remaining cases. A setup error before case evaluation (for example, an
 unavailable configured provider) can stop the run before reports are written.
+`--repeat N` runs the selected cases N times, with a distinct run ID for each
+iteration and a shared experiment ID. The default is one run; when omitted, the
+experiment ID is generated. Repeated evaluation keeps the same exit-code rule
+across all attempts and additionally writes
+`sales-agent-reliability-<experiment-id>.csv`. Explicit IDs may contain letters,
+digits, dots, underscores, and hyphens, and must start with a letter or digit.
 
 The detailed report records the structured plan and operation results, expected
 and actual outcomes, intent/operation/period/validity/execution/evidence/result
 scores, refusal classification, failure codes, end-to-end case latency, and
-available token counts. Expected values are compared as `Decimal`; human-readable
-answers and debug logs are never parsed. Refusal is measured from the structured
+available token counts. It also records provider/model, experiment and run IDs,
+UTC timestamps, SHA-256 fingerprints of the versioned case and fixture files,
+and the Git commit when available. Generation settings are recorded only when
+the provider exposes them, and only allowlisted generation parameters are
+written; missing settings and commit information are marked unavailable. These
+fingerprints do not identify model weights, hardware, or the complete runtime
+environment. Expected values are compared as `Decimal`;
+human-readable answers and debug logs are never parsed. Refusal is measured from the structured
 `unsupported` intent, separately from task accuracy; it does not judge the
 wording of a natural-language refusal.
 
 Scoring accepts explicitly authored plan variants and documented equivalences:
 operation order does not matter, totals and averages ignore period order, and a
 single-period `total_sales` is equivalent to `monthly_sales` for that same
-period. Growth plans retain their chronological period semantics. Missing data
-must remain unavailable, distinct from an observed zero. The summary contains
+period. For `month_over_month_growth` only, a grouped range is equivalent to
+split operations when they cover exactly the same chronological adjacent pairs
+and each pair has the same status and Decimal result. Missing, extra, duplicate,
+reversed, or incorrect pairs fail; this equivalence does not apply to totals,
+averages, or unrelated metrics. Missing data must remain unavailable, distinct
+from an observed zero. The summary contains
 overall, category, and language groups. Rates use every selected case as the
 denominator (including failed provider cases); evidence-completeness uses only
 cases expecting a lookup. Latency reports its sample count, arithmetic mean,
@@ -261,6 +279,54 @@ plan matching, independently authored numeric results, evidence completeness,
 failure continuation, and CSV output; they do not measure real model quality.
 The evaluation runner currently has no PostgreSQL end-to-end mode.
 
+#### Reliability and offline comparison
+
+The reliability CSV has an overall row and one row per selected case. Operational
+pass rate is successful attempts divided by all observed attempts, including
+provider errors in the denominator. Semantic-only pass rate uses successful
+attempts and explicitly classified semantic failures; provider-only errors and
+execution-only failures are excluded. Provider errors and semantic failures
+have separate counts. Cases with fewer than two attempts are classified
+`INSUFFICIENT_RUNS`; missing attempts are reported separately. Always passed,
+always failed, and inconsistent describe observed operational outcomes. Run
+success-rate mean and sample standard deviation are reported (the standard
+deviation is blank with fewer than two observed runs). Latency and token
+statistics include sample counts; unavailable token metadata is not inferred.
+
+Compare any number of existing detailed reports offline. Verified primary
+comparison uses only case IDs matched across both groups whose category,
+question, reference date, expected structured outcome, dataset fingerprint, and
+fixture fingerprint are present and compatible. Legacy detailed CSVs remain
+accepted, but reports missing either essential fingerprint are marked
+descriptive and unverified and do not enter primary counts. Case-level rates
+are averaged with equal case weight, so cases with more repetitions do not
+dominate the primary experiment comparison. Changed outcomes are labeled
+observed improvements/regressions, not statistically significant results.
+Sample counts and percentage-point differences are included. Unmatched,
+incompatible, and unverified rows are reported explicitly; legacy reports
+without verification fields receive descriptive comparisons only and do not
+enter the primary result; semantic-only rates remain blank when historical
+failure classifications cannot distinguish provider/semantic failures.
+Duplicate input paths are ignored, and repeated run IDs/case attempts are
+reported and not counted twice.
+
+```powershell
+uv run python -m ecommerce_intelligence.ai.compare_sales_agent_evaluations --baseline evaluation-results\baseline-run-1.csv evaluation-results\baseline-run-2.csv --candidate evaluation-results\candidate-run-1.csv evaluation-results\candidate-run-2.csv --output-dir evaluation-results
+```
+
+The comparison command requires only `case_id` and `overall_success`, so it
+accepts the historical detailed CSV format. Missing verification fields,
+including fingerprints, are explicitly unverified; conflicting fingerprints
+or reference dates are incompatible. Invalid booleans or numeric values fail
+with an error. Its case and summary CSVs are written to the ignored
+`evaluation-results/` directory by default. Accuracy is compared using per-case
+pass rates; latency and token
+metrics use per-case means where both sides have available values, with
+absolute changes and relative changes when the baseline is nonzero. Prompt,
+completion, and combined token counts include sample counts. Zero denominators
+and missing metadata produce blank comparison values rather than fabricated
+values.
+
 Two reported live runs used unchanged code, model, and configuration. Run 1
 passed 23/30 cases (76.67%; mean 18.45 s, P95 63.49 s); Run 2 passed 28/30
 (93.33%; mean 17.24 s, P95 59.89 s). Combined, 51/60 case-runs passed (85%);
@@ -269,6 +335,18 @@ recurring failures were splitting a requested combined total into individual
 monthly totals and asking for a year despite an explicit year. Two runs do not
 support definitive conclusions. Full observations are recorded in
 [engineering lessons](agent-lessons.md#two-run-30-case-live-evaluation-baseline).
+
+A later 90-attempt sample recorded 72/90 raw operational passes (80%), 20
+always-passed cases, seven inconsistent cases, three always-failed cases, and
+zero provider errors. Two raw failures for `growth-monthly-range-en` contained
+the exact expected adjacent-pair results as separate operations; the evaluator
+had compared the grouped and split operation shapes strictly. Under the narrow
+pair-equivalence rule, potential corrected scoring is 74/90 (82.22%), with 21
+always-passed and six inconsistent cases. This is a potential reclassification
+of those two existing observations, not a rewritten historical report or a
+statistical claim. One attempt recorded 651.48 seconds and 26,195 completion
+tokens; this is an observed extreme, not a performance baseline. Details are
+recorded in [engineering lessons](agent-lessons.md#90-attempt-live-reliability-observations).
 
 ---
 

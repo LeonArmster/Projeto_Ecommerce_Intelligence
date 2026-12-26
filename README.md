@@ -91,10 +91,13 @@ Trigger `ecommerce_intelligence_pipeline` through the Airflow UI at `http://loca
   calculates results deterministically. See [AI setup and metric semantics](docs/ai-layer.md)
   and [local setup](docs/setup.md).
 - The sales-agent evaluator has 30 bilingual golden cases and deterministic
-  offline tests; live runs are opt-in and separate from CI. Two reported live
-  runs scored 51/60 case-runs (85%), preliminary evidence rather than a
-  definitive benchmark. See the [evaluation methodology and
-  observations](docs/ai-layer.md#opt-in-sales-agent-evaluation).
+  offline tests; live runs are opt-in and separate from CI. Two initial live
+  runs scored 51/60 case-runs (85%). A later 90-attempt sample recorded 72/90
+  raw passes (80%); two scoring false negatives imply potential corrected
+  scoring of 74/90 (82.22%), not a rewritten historical result. These samples
+  are preliminary, not definitive benchmarks. See the [evaluation methodology
+  and observations](docs/ai-layer.md#opt-in-sales-agent-evaluation) and
+  [engineering lessons](docs/agent-lessons.md#90-attempt-live-reliability-observations).
 
 ![Airflow DAG execution](docs/images/complete_dag.png)
 

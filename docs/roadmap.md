@@ -79,10 +79,12 @@ general-purpose analyst. Planned steps:
 - Extend the established read-only PostgreSQL/evidence pattern to additional
   governed metrics with bounded queries and traceability.
 - Evaluation framework implemented with a bilingual 30-case dataset, structured
-  scoring and CSV reports. Two live runs on unchanged code/model/configuration
-  recorded 51/60 successful case-runs (85%); this is preliminary evidence, and
-  two runs are insufficient for definitive conclusions. Keep live evaluation
-  opt-in and outside default CI.
+  scoring and CSV reports. Two initial live runs recorded 51/60 successful
+  case-runs (85%). A later three-run sample recorded 72/90 raw passes (80%);
+  two confirmed scoring false negatives produce potential corrected scoring of
+  74/90 (82.22%), not a changed historical report. These observations are
+  preliminary, not statistically conclusive. Keep live evaluation opt-in and
+  outside default CI; see [evaluation findings](ai-layer.md#opt-in-sales-agent-evaluation).
 - Consider MCP only if it provides a clear integration benefit.
 
 ## Backlog

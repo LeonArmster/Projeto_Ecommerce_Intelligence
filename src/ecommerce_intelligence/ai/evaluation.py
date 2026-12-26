@@ -1,9 +1,11 @@
 """Opt-in structured evaluation for the sales planning agent."""
 
 import csv
+import hashlib
 import json
 import math
 import statistics
+import subprocess
 import time
 import uuid
 from collections import Counter
@@ -20,6 +22,7 @@ from ecommerce_intelligence.ai.sales_repository import (
 )
 from ecommerce_intelligence.ai.tool_calling import (
     AgentRunResult,
+    CalculationValue,
     OperationEvaluation,
     OperationRequest,
     ProviderCallError,
@@ -129,8 +132,7 @@ def _operation(value: Any, label: str) -> OperationRequest:
         if len(periods) < 2 or periods != tuple(sorted(periods)):
             raise ValueError(f"{label} requires chronological growth periods.")
         if any(
-            later.year * 12 + later.month
-            != earlier.year * 12 + earlier.month + 1
+            later.year * 12 + later.month != earlier.year * 12 + earlier.month + 1
             for earlier, later in zip(periods, periods[1:])
         ):
             raise ValueError(f"{label} requires consecutive growth periods.")
@@ -261,21 +263,16 @@ def _expected_result(value: Any, case_id: str) -> ExpectedOperationResult:
 
 
 def _validate_case_expectations(case: EvaluationCase) -> None:
-    has_sales_operations = any(
-        variant for variant in case.expected_plan_variants
-    )
+    has_sales_operations = any(variant for variant in case.expected_plan_variants)
     if case.expected_lookup != has_sales_operations:
-        raise ValueError(
-            f"{case.case_id} lookup expectation does not match its plan."
-        )
+        raise ValueError(f"{case.case_id} lookup expectation does not match its plan.")
     if case.expected_intent == "sales_analysis" and not has_sales_operations:
         raise ValueError(f"{case.case_id} sales analysis needs an operation.")
     if case.expected_intent != "sales_analysis" and has_sales_operations:
         raise ValueError(f"{case.case_id} non-sales intent cannot have operations.")
 
     expected_result_keys = sorted(
-        _canonical_operation_key(result.operation)
-        for result in case.expected_results
+        _canonical_operation_key(result.operation) for result in case.expected_results
     )
     for variant in case.expected_plan_variants:
         if sorted(_canonical_operation_key(operation) for operation in variant) != (
@@ -449,8 +446,7 @@ def _score_case(
     actual_plan = outcome.plan
     actual_operations = actual_plan.operations if actual_plan else ()
     intent_correct = bool(
-        actual_plan is not None
-        and actual_plan.intent == case.expected_intent
+        actual_plan is not None and actual_plan.intent == case.expected_intent
     )
     operation_correct = any(
         _operation_names(actual_operations) == _operation_names(variant)
@@ -466,16 +462,12 @@ def _score_case(
     )
     execution_correct = outcome.lookup_attempted == case.expected_lookup
     evidence_complete_correct = (
-        outcome.evidence_complete is True
-        if case.expected_lookup
-        else None
+        outcome.evidence_complete is True if case.expected_lookup else None
     )
     operation_outcomes_correct = _statuses_match(case, outcome.operation_results)
     results_correct = _results_match(case, outcome.operation_results)
     refusal_observed = (
-        actual_plan.intent == "unsupported"
-        if actual_plan is not None
-        else None
+        actual_plan.intent == "unsupported" if actual_plan is not None else None
     )
     refusal_correct = refusal_observed == case.expected_refusal
 
@@ -521,8 +513,7 @@ def _score_case(
             else None
         ),
         "operation_results": [
-            _serialize_operation_result(item)
-            for item in outcome.operation_results
+            _serialize_operation_result(item) for item in outcome.operation_results
         ],
         "answer": outcome.answer,
     }
@@ -579,8 +570,17 @@ def _base_case_row(case: EvaluationCase, latency: float) -> dict[str, Any]:
 def _operation_names(operations: tuple[OperationRequest, ...]) -> tuple[str, ...]:
     names = []
     for operation in operations:
-        if operation.name in {"monthly_sales", "total_sales"} and len(operation.periods) == 1:
+        if (
+            operation.name in {"monthly_sales", "total_sales"}
+            and len(operation.periods) == 1
+        ):
             names.append("single_period_sales")
+        elif operation.name == "month_over_month_growth":
+            pairs = _month_over_month_pairs(operation.periods)
+            if pairs is None:
+                names.append("invalid_month_over_month_growth")
+            else:
+                names.extend(operation.name for _ in pairs)
         else:
             names.append(operation.name)
     return tuple(sorted(names))
@@ -589,12 +589,17 @@ def _operation_names(operations: tuple[OperationRequest, ...]) -> tuple[str, ...
 def _period_signatures(
     operations: tuple[OperationRequest, ...],
 ) -> tuple[tuple[tuple[int, int], ...], ...]:
-    return tuple(
-        sorted(
-            _canonical_periods(operation)
-            for operation in operations
-        )
-    )
+    signatures = []
+    for operation in operations:
+        if operation.name == "month_over_month_growth":
+            pairs = _month_over_month_pairs(operation.periods)
+            if pairs is None:
+                signatures.append(_canonical_periods(operation))
+            else:
+                signatures.extend(pairs)
+        else:
+            signatures.append(_canonical_periods(operation))
+    return tuple(sorted(signatures))
 
 
 def _plan_signature(
@@ -605,8 +610,16 @@ def _plan_signature(
         name = operation.name
         if name in {"monthly_sales", "total_sales"} and len(operation.periods) == 1:
             name = "single_period_sales"
-        periods = _canonical_periods(operation)
-        signatures.append((name, periods))
+        if operation.name == "month_over_month_growth":
+            pairs = _month_over_month_pairs(operation.periods)
+            if pairs is None:
+                signatures.append(
+                    ("invalid_month_over_month_growth", _canonical_periods(operation))
+                )
+            else:
+                signatures.extend((name, pair) for pair in pairs)
+        else:
+            signatures.append((name, _canonical_periods(operation)))
     return tuple(sorted(signatures))
 
 
@@ -631,29 +644,119 @@ def _statuses_match(
     case: EvaluationCase,
     actual: tuple[OperationEvaluation, ...],
 ) -> bool:
-    expected = {
+    has_month_over_month = any(
+        item.operation.name == "month_over_month_growth"
+        for item in case.expected_results
+    ) or any(
+        item.operation.name == "month_over_month_growth" for item in actual
+    )
+    if not has_month_over_month:
+        expected = {
+            _canonical_operation_key(item.operation): item.status
+            for item in case.expected_results
+        }
+        observed = {
+            _canonical_operation_key(item.operation): item.result.status
+            for item in actual
+        }
+        return expected == observed
+
+    expected_growth = Counter(
+        atom
+        for item in case.expected_results
+        if item.operation.name == "month_over_month_growth"
+        for atom in _status_atoms(item.operation, item.status)
+    )
+    observed_growth = Counter(
+        atom
+        for item in actual
+        if item.operation.name == "month_over_month_growth"
+        for atom in _status_atoms(item.operation, item.result.status)
+    )
+    if expected_growth != observed_growth:
+        return False
+    expected_other = {
         _canonical_operation_key(item.operation): item.status
         for item in case.expected_results
+        if item.operation.name != "month_over_month_growth"
     }
-    observed = {
+    observed_other = {
         _canonical_operation_key(item.operation): item.result.status
         for item in actual
+        if item.operation.name != "month_over_month_growth"
     }
-    return expected == observed
+    return expected_other == observed_other
 
 
 def _results_match(
     case: EvaluationCase,
     actual: tuple[OperationEvaluation, ...],
 ) -> bool:
-    expected = {
-        _canonical_operation_key(item.operation): item
+    if any(
+        item.operation.name == "month_over_month_growth"
         for item in case.expected_results
+    ) or any(
+        item.operation.name == "month_over_month_growth" for item in actual
+    ):
+        expected_atoms = Counter(
+            atom
+            for item in case.expected_results
+            if item.operation.name == "month_over_month_growth"
+            for atom in _result_atoms(item.operation, item.status, item.values)
+        )
+        actual_atoms = Counter(
+            atom
+            for item in actual
+            if item.operation.name == "month_over_month_growth"
+            for atom in _result_atoms(
+                item.operation,
+                item.result.status,
+                item.result.values,
+            )
+        )
+        if expected_atoms != actual_atoms:
+            return False
+        expected_other = {
+            _canonical_operation_key(item.operation): item
+            for item in case.expected_results
+            if item.operation.name != "month_over_month_growth"
+        }
+        observed_other = {
+            _canonical_operation_key(item.operation): item
+            for item in actual
+            if item.operation.name != "month_over_month_growth"
+        }
+        if expected_other.keys() != observed_other.keys():
+            return not expected_other and not observed_other
+        for operation_key, expected_result in expected_other.items():
+            actual_result = observed_other[operation_key].result
+            if actual_result.status != expected_result.status:
+                return False
+            actual_values = actual_result.values
+            if len(actual_values) != len(expected_result.values):
+                return False
+            for actual_value, expected_value in zip(
+                actual_values,
+                expected_result.values,
+            ):
+                expected_operation = expected_other[operation_key].operation
+                actual_operation = observed_other[operation_key].operation
+                if _canonical_value_periods(
+                    actual_operation,
+                    actual_value.periods,
+                ) != _canonical_value_periods(
+                    expected_operation,
+                    expected_value.periods,
+                ):
+                    return False
+                if actual_value.value != expected_value.value:
+                    return False
+        return True
+
+    expected = {
+        _canonical_operation_key(item.operation): item for item in case.expected_results
     }
-    observed = {
-        _canonical_operation_key(item.operation): item
-        for item in actual
-    }
+    observed = {_canonical_operation_key(item.operation): item for item in actual}
     if expected.keys() != observed.keys():
         return not expected and not observed
     for operation_key, expected_result in expected.items():
@@ -680,6 +783,68 @@ def _results_match(
             if actual_value.value != expected_value.value:
                 return False
     return True
+
+
+def _status_atoms(
+    operation: OperationRequest,
+    status: str,
+) -> tuple[tuple[Any, ...], ...]:
+    pairs = _month_over_month_pairs(operation.periods)
+    if pairs is None:
+        return (
+            (
+                "invalid_month_over_month_growth",
+                _value_periods(operation.periods),
+                status,
+            ),
+        )
+    return tuple(("month_over_month_growth", pair, status) for pair in pairs)
+
+
+def _result_atoms(
+    operation: OperationRequest,
+    status: str,
+    values: tuple[ExpectedValue | CalculationValue, ...],
+) -> tuple[tuple[Any, ...], ...]:
+    pairs = _month_over_month_pairs(operation.periods)
+    if pairs is None or status != "verified":
+        return (
+            (
+                "month_over_month_operation",
+                _canonical_operation_key(operation),
+                status,
+                tuple((_value_periods(value.periods), value.value) for value in values),
+            ),
+        )
+    if Counter(_value_periods(value.periods) for value in values) != Counter(pairs):
+        return (("invalid_month_over_month_results", _value_periods(operation.periods)),)
+    return tuple(
+        (
+            "month_over_month_growth",
+            _value_periods(value.periods),
+            status,
+            value.value,
+        )
+        for value in values
+    )
+
+
+def _month_over_month_pairs(
+    periods: tuple[SalesPeriod, ...],
+) -> tuple[tuple[tuple[int, int], tuple[int, int]], ...] | None:
+    signatures = _value_periods(periods)
+    if (
+        len(signatures) < 2
+        or len(set(signatures)) != len(signatures)
+        or signatures != tuple(sorted(signatures))
+    ):
+        return None
+    pairs = []
+    for earlier, later in zip(signatures, signatures[1:]):
+        if later[0] * 12 + later[1] != earlier[0] * 12 + earlier[1] + 1:
+            return None
+        pairs.append((earlier, later))
+    return tuple(pairs)
 
 
 def _value_periods(
@@ -775,9 +940,7 @@ def _json_expected(case: EvaluationCase) -> str:
                                 for p in metric.periods
                             ],
                             "value": (
-                                str(metric.value)
-                                if metric.value is not None
-                                else None
+                                str(metric.value) if metric.value is not None else None
                             ),
                         }
                         for metric in item.values
@@ -795,9 +958,7 @@ def _json_expected(case: EvaluationCase) -> str:
 
 def summarize(evaluations: tuple[CaseEvaluation, ...]) -> tuple[dict[str, Any], ...]:
     rows = [item.row for item in evaluations]
-    groups: list[tuple[str, str, list[dict[str, Any]]]] = [
-        ("overall", "all", rows)
-    ]
+    groups: list[tuple[str, str, list[dict[str, Any]]]] = [("overall", "all", rows)]
     for category in _CATEGORY_NAMES:
         groups.append(
             (
@@ -838,6 +999,34 @@ def summarize(evaluations: tuple[CaseEvaluation, ...]) -> tuple[dict[str, Any], 
             "run_timestamp": evaluations[0].run_timestamp if evaluations else "",
             "provider": evaluations[0].provider if evaluations else "",
             "model": evaluations[0].model if evaluations else "",
+            "experiment_id": (
+                evaluations[0].row.get("experiment_id", "") if evaluations else ""
+            ),
+            "experiment_started_at": (
+                evaluations[0].row.get("experiment_started_at", "")
+                if evaluations
+                else ""
+            ),
+            "git_commit": evaluations[0].row.get("git_commit", "")
+            if evaluations
+            else "",
+            "git_commit_status": (
+                evaluations[0].row.get("git_commit_status", "") if evaluations else ""
+            ),
+            "dataset_fingerprint": (
+                evaluations[0].row.get("dataset_fingerprint", "") if evaluations else ""
+            ),
+            "fixture_fingerprint": (
+                evaluations[0].row.get("fixture_fingerprint", "") if evaluations else ""
+            ),
+            "generation_settings": (
+                evaluations[0].row.get("generation_settings", "") if evaluations else ""
+            ),
+            "generation_settings_status": (
+                evaluations[0].row.get("generation_settings_status", "")
+                if evaluations
+                else ""
+            ),
             "group_type": group_type,
             "group": group_name,
             "case_count": len(group_rows),
@@ -866,14 +1055,10 @@ def summarize(evaluations: tuple[CaseEvaluation, ...]) -> tuple[dict[str, Any], 
             ),
         }
         for metric in metric_names:
-            summary[f"{metric}_count"] = sum(
-                bool(row[metric]) for row in group_rows
-            )
+            summary[f"{metric}_count"] = sum(bool(row[metric]) for row in group_rows)
             summary[f"{metric}_denominator"] = len(group_rows)
             summary[f"{metric}_rate"] = (
-                summary[f"{metric}_count"] / len(group_rows)
-                if group_rows
-                else None
+                summary[f"{metric}_count"] / len(group_rows) if group_rows else None
             )
         for failure_name in (
             "INVALID_PLAN",
@@ -901,6 +1086,252 @@ def summarize(evaluations: tuple[CaseEvaluation, ...]) -> tuple[dict[str, Any], 
         )
         summaries.append(summary)
     return tuple(summaries)
+
+
+_SEMANTIC_FAILURES = frozenset(
+    {
+        "INVALID_PLAN",
+        "WRONG_INTENT",
+        "WRONG_OPERATION",
+        "WRONG_PERIOD",
+        "WRONG_RESULT",
+    }
+)
+
+
+def is_provider_error(row: dict[str, Any]) -> bool:
+    return "PROVIDER_ERROR" in str(row.get("failure_classifications", "")).split(";")
+
+
+def is_semantic_failure(row: dict[str, Any]) -> bool:
+    failures = set(str(row.get("failure_classifications", "")).split(";"))
+    return bool(failures & _SEMANTIC_FAILURES) and not is_provider_error(row)
+
+
+def annotate_experiment(
+    evaluations: tuple[CaseEvaluation, ...],
+    experiment_id: str,
+    metadata: dict[str, Any],
+) -> None:
+    for item in evaluations:
+        item.row["experiment_id"] = experiment_id
+        item.row.update(metadata)
+
+
+def reproducibility_metadata(provider: LLMProvider) -> dict[str, Any]:
+    root = _repository_root()
+    settings = getattr(provider, "generation_settings", None)
+    safe_setting_names = {
+        "temperature",
+        "top_p",
+        "top_k",
+        "seed",
+        "num_predict",
+        "repeat_penalty",
+        "num_ctx",
+        "stop",
+    }
+    safe_settings = (
+        {key: value for key, value in settings.items() if key in safe_setting_names}
+        if isinstance(settings, dict)
+        else {}
+    )
+    generation_settings = (
+        json.dumps(safe_settings, ensure_ascii=False, sort_keys=True, default=str)
+        if safe_settings
+        else None
+    )
+    try:
+        commit = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+    except OSError:
+        commit = None
+    git_available = commit is not None and commit.returncode == 0
+    return {
+        "experiment_started_at": datetime.now(timezone.utc).isoformat(),
+        "provider": provider.provider_name,
+        "model": provider.model,
+        "git_commit": commit.stdout.strip() if git_available else None,
+        "git_commit_status": "available" if git_available else "unavailable",
+        "dataset_fingerprint": _file_fingerprint(root / CASE_FILE),
+        "fixture_fingerprint": _file_fingerprint(root / FIXTURE_FILE),
+        "generation_settings": generation_settings,
+        "generation_settings_status": (
+            "available" if generation_settings is not None else "not_exposed"
+        ),
+    }
+
+
+def _file_fingerprint(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(65536), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def export_reliability_report(
+    evaluations: tuple[CaseEvaluation, ...],
+    output_dir: Path,
+    experiment_id: str,
+    expected_case_ids: tuple[str, ...],
+    expected_repeats: int,
+) -> Path:
+    if expected_repeats < 1:
+        raise ValueError("Expected repeat count must be at least one.")
+    if not evaluations:
+        raise ValueError("Cannot write a reliability report without evaluations.")
+
+    rows = [item.row for item in evaluations]
+    groups: list[tuple[str, str, list[dict[str, Any]]]] = [("overall", "all", rows)]
+    for case_id in expected_case_ids:
+        groups.append(
+            ("case", case_id, [row for row in rows if row["case_id"] == case_id])
+        )
+
+    report_rows = []
+    for scope, name, group_rows in groups:
+        attempt_count = len(group_rows)
+        expected_attempt_count = (
+            expected_repeats * len(expected_case_ids)
+            if scope == "overall"
+            else expected_repeats
+        )
+        success_count = sum(bool(row["overall_success"]) for row in group_rows)
+        provider_errors = sum(is_provider_error(row) for row in group_rows)
+        semantic_attempts = sum(
+            bool(row["overall_success"]) or is_semantic_failure(row)
+            for row in group_rows
+        )
+        semantic_successes = sum(
+            bool(row["overall_success"])
+            for row in group_rows
+            if bool(row["overall_success"]) or is_semantic_failure(row)
+        )
+        semantic_failures = sum(is_semantic_failure(row) for row in group_rows)
+        run_rates = []
+        for run_id in dict.fromkeys(row["run_id"] for row in group_rows):
+            run_rows = [row for row in group_rows if row["run_id"] == run_id]
+            if run_rows:
+                run_rates.append(
+                    sum(bool(row["overall_success"]) for row in run_rows)
+                    / len(run_rows)
+                )
+        latency = _numeric_values(group_rows, "end_to_end_latency_seconds")
+        prompt_tokens = _numeric_values(group_rows, "prompt_tokens")
+        completion_tokens = _numeric_values(group_rows, "completion_tokens")
+        missing_count = max(0, expected_attempt_count - attempt_count)
+        if scope == "case" and attempt_count < 2:
+            classification = "INSUFFICIENT_RUNS"
+        elif not attempt_count:
+            classification = "MISSING_OBSERVATIONS"
+        elif success_count == attempt_count:
+            classification = "ALWAYS_PASSED"
+        elif success_count == 0:
+            classification = "ALWAYS_FAILED"
+        else:
+            classification = "INCONSISTENT"
+
+        row = {
+            "experiment_id": experiment_id,
+            "experiment_started_at": group_rows[0].get("experiment_started_at", "")
+            if group_rows
+            else "",
+            "provider": group_rows[0].get("provider", "") if group_rows else "",
+            "model": group_rows[0].get("model", "") if group_rows else "",
+            "git_commit": group_rows[0].get("git_commit", "") if group_rows else "",
+            "dataset_fingerprint": (
+                group_rows[0].get("dataset_fingerprint", "") if group_rows else ""
+            ),
+            "fixture_fingerprint": (
+                group_rows[0].get("fixture_fingerprint", "") if group_rows else ""
+            ),
+            "generation_settings": (
+                group_rows[0].get("generation_settings", "") if group_rows else ""
+            ),
+            "scope": scope,
+            "name": name,
+            "expected_runs": expected_repeats,
+            "expected_attempt_count": expected_attempt_count,
+            "observed_runs": len(run_rates),
+            "attempt_count": attempt_count,
+            "missing_observation_count": missing_count,
+            "observation_status": (
+                "MISSING_OBSERVATIONS"
+                if not attempt_count
+                else "PARTIAL"
+                if missing_count
+                else "COMPLETE"
+                if scope in {"case", "overall"}
+                else "NOT_APPLICABLE"
+            ),
+            "reliability_classification": classification,
+            "operational_success_count": success_count,
+            "operational_pass_rate": (
+                success_count / attempt_count if attempt_count else None
+            ),
+            "provider_error_count": provider_errors,
+            "semantic_failure_count": semantic_failures,
+            "semantic_attempt_count": semantic_attempts,
+            "semantic_success_count": semantic_successes,
+            "semantic_only_pass_rate": (
+                semantic_successes / semantic_attempts if semantic_attempts else None
+            ),
+            "run_success_rate_mean": (
+                statistics.mean(run_rates) if run_rates else None
+            ),
+            "run_success_rate_sample_stdev": (
+                statistics.stdev(run_rates) if len(run_rates) > 1 else None
+            ),
+            "latency_sample_count": len(latency),
+            "latency_mean_seconds": statistics.mean(latency) if latency else None,
+            "latency_median_seconds": (statistics.median(latency) if latency else None),
+            "latency_p95_seconds": _nearest_rank_p95(sorted(latency)),
+            "prompt_tokens_sample_count": len(prompt_tokens),
+            "prompt_tokens_mean": (
+                statistics.mean(prompt_tokens) if prompt_tokens else None
+            ),
+            "prompt_tokens_total": sum(prompt_tokens) if prompt_tokens else None,
+            "completion_tokens_sample_count": len(completion_tokens),
+            "completion_tokens_mean": (
+                statistics.mean(completion_tokens) if completion_tokens else None
+            ),
+            "completion_tokens_total": (
+                sum(completion_tokens) if completion_tokens else None
+            ),
+            "semantic_reliability_classification": (
+                "INSUFFICIENT_RUNS"
+                if semantic_attempts < 2
+                else "ALWAYS_PASSED"
+                if semantic_successes == semantic_attempts
+                else "ALWAYS_FAILED"
+                if semantic_successes == 0
+                else "INCONSISTENT"
+            ),
+        }
+        report_rows.append(row)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    path = output_dir / f"sales-agent-reliability-{experiment_id}.csv"
+    _write_csv(path, report_rows)
+    return path
+
+
+def _numeric_values(rows: list[dict[str, Any]], name: str) -> list[float]:
+    values = []
+    for row in rows:
+        value = row.get(name)
+        if value is None or value == "":
+            continue
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError(f"Non-finite value in {name}: {value!r}")
+        values.append(number)
+    return values
 
 
 def _nearest_rank_p95(values: list[float]) -> float | None:
@@ -933,7 +1364,8 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
     if not rows:
         raise ValueError("Cannot write an empty evaluation report.")
     with path.open("w", encoding="utf-8-sig", newline="") as output:
-        writer = csv.DictWriter(output, fieldnames=list(rows[0]))
+        fieldnames = list(dict.fromkeys(key for row in rows for key in row))
+        writer = csv.DictWriter(output, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
 
